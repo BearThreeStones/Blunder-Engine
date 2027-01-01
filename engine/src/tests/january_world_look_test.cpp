@@ -143,7 +143,7 @@ void expect_original_screens() {
                   title.controls[0].y > 640.0f * 0.4f);
   expect_true("no title control is named support", !has_name(title, "Support"));
   expect_true("no opening subtitle on the title", !title.subtitle_visible);
-  expect_true("no bubble on the title", title.bubble == ShellBubble::none);
+  expect_true("no bubble on the title", title.bubble_slot == kShellBubbleNone);
   expect_true("menu cursor is visible", title.cursor_visible && !title.cursor_walk && !title.system_cursor_hidden);
   expect_true("paper look stays the existing material path", title.paper && !title.credits_video);
 
@@ -216,6 +216,13 @@ void expect_original_screens() {
   expect_true("controls page has the move hint",
               has_name(presentShellChrome(state, 960.0f, 640.0f),
                        shellSettingsLabels(state)[HudSettingsSlots::move_label]));
+  expect_true("controls page default action label is Interact",
+              shellSettingsLabels(state)[HudSettingsSlots::action_label] ==
+                  "Interact");
+  state.action_label = "Use / Speak";
+  expect_true("controls page uses configured action label",
+              shellSettingsLabels(state)[HudSettingsSlots::action_label] ==
+                  "Use / Speak");
   expect_true("auto save applies now", shellSettingAppliesNow("auto_save"));
   expect_true("window mode applies now", shellSettingAppliesNow("window_mode"));
   expect_true("mouse applies now", shellSettingAppliesNow("mouse_sensitivity"));
@@ -229,41 +236,55 @@ void expect_original_screens() {
 
   state = ShellChromeState{};
   state.screen = ShellChromeScreen::cover;
+  ShellChromeView default_cover = presentShellChrome(state, 960.0f, 640.0f);
+  expect_true("neutral default cover hides immediately",
+              !default_cover.cover_visible &&
+                  std::fabs(default_cover.cover_seconds) < 0.01f);
+  state.cover_seconds = 8.0f;
   state.cover_age = 7.9f;
   ShellChromeView cover = presentShellChrome(state, 960.0f, 640.0f);
-  expect_true("cover stays up before 8 seconds", cover.cover_visible && cover.controls.empty());
+  expect_true("cover stays up before configured 8 seconds", cover.cover_visible && cover.controls.empty());
   expect_near("cover length", cover.cover_seconds, 8.0f, 0.01f);
   state.cover_age = 8.0f;
   cover = presentShellChrome(state, 960.0f, 640.0f);
-  expect_true("cover ends at 8 seconds", !cover.cover_visible);
+  expect_true("cover ends at configured 8 seconds", !cover.cover_visible);
 
+  const std::vector<std::string> test_bubble_labels = {"Alpha", "Beta", "Gamma"};
   state = ShellChromeState{};
   state.screen = ShellChromeScreen::gameplay;
-  state.bubble = ShellBubble::branch;
+  state.bubble_slot = 1;
+  state.bubble_labels = &test_bubble_labels;
   state.subtitle = true;
   state.wordmark_visible = true;
   state.wordmark_rising = true;
   state.walked = false;
   ShellChromeView intro = presentShellChrome(state, 960.0f, 640.0f);
-  expect_true("branch bubble shows while picking it up",
-              intro.bubble == ShellBubble::branch && intro.bubble_name == "Branch");
+  expect_true("slot 1 bubble uses configured label",
+              intro.bubble_slot == 1 && intro.bubble_name == "Alpha");
   expect_true("opening subtitle shows", intro.subtitle_visible);
   expect_true("wordmark rises on a new game", intro.wordmark_visible && intro.wordmark_rising);
   state.walked = true;
   state.wordmark_visible = false;
   state.wordmark_rising = false;
-  state.bubble = ShellBubble::snowman;
+  state.bubble_slot = 2;
   state.subtitle = false;
   ShellChromeView walk = presentShellChrome(state, 960.0f, 640.0f);
-  expect_true("snowman bubble shows for a missing piece",
-              walk.bubble == ShellBubble::snowman && walk.bubble_name == "Snowman");
+  expect_true("slot 2 bubble uses configured label",
+              walk.bubble_slot == 2 && walk.bubble_name == "Beta");
   expect_true("walk cursor hides the system arrow",
               walk.cursor_visible && walk.cursor_walk && walk.system_cursor_hidden);
   expect_true("wordmark is gone after the leash comes off", !walk.wordmark_visible);
-  state.bubble = ShellBubble::treat;
-  expect_true("treat bubble shows at the ending",
-              presentShellChrome(state, 960.0f, 640.0f).bubble == ShellBubble::treat &&
-                  presentShellChrome(state, 960.0f, 640.0f).bubble_name == "Treat");
+  state.bubble_slot = 3;
+  expect_true("slot 3 bubble uses configured label",
+              presentShellChrome(state, 960.0f, 640.0f).bubble_slot == 3 &&
+                  presentShellChrome(state, 960.0f, 640.0f).bubble_name == "Gamma");
+  state.bubble_slot = 99;
+  expect_true("out-of-range bubble slot resolves empty",
+              presentShellChrome(state, 960.0f, 640.0f).bubble_name.empty());
+  state.bubble_labels = nullptr;
+  state.bubble_slot = 1;
+  expect_true("unconfigured bubble labels resolve empty",
+              presentShellChrome(state, 960.0f, 640.0f).bubble_name.empty());
 
   state = ShellChromeState{};
   state.screen = ShellChromeScreen::gameplay;
@@ -277,7 +298,10 @@ void expect_original_screens() {
   ShellChromeView credits = presentShellChrome(state, 960.0f, 640.0f);
   expect_true("credits are text", !credits.credits_video && !credits.controls.empty() &&
                                       credits.controls[0].name == "Credits");
-  expect_near("each credit card keeps the original length", credits.credit_slide_seconds, 4.3f, 0.01f);
+  expect_near("neutral default credit slide length", credits.credit_slide_seconds, 4.0f, 0.01f);
+  state.credit_slide_seconds = 4.3f;
+  credits = presentShellChrome(state, 960.0f, 640.0f);
+  expect_near("configured credit card keeps requested length", credits.credit_slide_seconds, 4.3f, 0.01f);
   expect_true("credit text fits 960x640", fits_window(credits));
 
   PaperLookGlobals paper;
@@ -290,6 +314,21 @@ void expect_original_screens() {
   const auto tmp = std::filesystem::temp_directory_path() / "blunder-original-screens";
   std::filesystem::remove_all(tmp);
   std::filesystem::create_directories(tmp);
+  const auto prev_fs = g_runtime_global_context.m_file_system;
+  {
+    ProjectInfo cover_cfg;
+    cover_cfg.name = "CoverProj";
+    cover_cfg.root = tmp;
+    cover_cfg.ui_theme.cover_seconds = 8.0f;
+    cover_cfg.ui_theme.credit_slide_seconds = 4.3f;
+    cover_cfg.ui_theme.support_url = "https://example.org/support";
+    expect_true("write CoverProj config", writeProjectInfo(cover_cfg));
+  }
+  auto cover_fs = eastl::make_shared<FileSystem>();
+  FileSystemInitInfo cover_fs_init;
+  cover_fs_init.project_root = tmp;
+  cover_fs->initialize(cover_fs_init);
+  g_runtime_global_context.m_file_system = cover_fs;
   GameShell::setSaveDirectoryOverride(tmp.string().c_str());
   {
     std::ofstream save(GameShell::savePath().c_str(), std::ios::binary);
@@ -302,7 +341,7 @@ void expect_original_screens() {
   expect_true("play-ipc does not show the title yet", !GameShell::instance().startVisible());
   expect_true("play-ipc stays paused under the cover", GameShell::instance().gameplayPaused());
   GameShell::instance().tick(7.9f, true, false, 0.0f, 0.0f, 0.0f, 0.0f, 960, 640);
-  expect_true("cover holds most of the 8 seconds", GameShell::instance().coverVisible());
+  expect_true("cover holds most of the configured 8 seconds", GameShell::instance().coverVisible());
   GameShell::instance().tick(0.2f, true, false, 0.0f, 0.0f, 0.0f, 0.0f, 960, 640);
   expect_true("cover finishes into the title", !GameShell::instance().coverVisible() &&
                                                    GameShell::instance().startVisible());
@@ -339,9 +378,9 @@ void expect_original_screens() {
   expect_near("reset restores only the sound page", GameShell::instance().settings().master_volume, 1.0f, 0.01f);
   expect_true("reset leaves the picture page", GameShell::instance().settings().shadow_quality == "LOW");
   GameShell::instance().noteSupport();
-  expect_true("support records the studio page",
+  expect_true("support records the configured url",
               GameShell::instance().supportNoted() &&
-                  GameShell::instance().supportUrl() == kShellSupportUrl);
+                  GameShell::instance().supportUrl() == "https://example.org/support");
   expect_true("support returns to a window",
               GameShell::instance().settings().window_mode == "WINDOWED");
 
@@ -385,7 +424,12 @@ void expect_original_screens() {
               GameShell::instance().subtitle() != "Let's walk.");
   GameShell::setSaveDirectoryOverride(nullptr);
   g_runtime_global_context.setSkipGameShell(false);
+  g_runtime_global_context.m_file_system = prev_fs;
   std::filesystem::remove_all(tmp);
+  expect_true("neutral default support url is empty",
+              std::string(kShellSupportUrl).empty());
+  expect_near("neutral default cover seconds is zero", kShellCoverSeconds, 0.0f, 0.01f);
+  expect_near("neutral default credit slide seconds is four", kShellCreditSlideSeconds, 4.0f, 0.01f);
 }
 
 void ensureLogger() {
@@ -785,10 +829,12 @@ spots:
     Localization& loc = Localization::instance();
     loc.reset();
     expect_true("en table populated", loc.entryCount("en") >= 25);
+    expect_true("en ui.title defaults to Blunder",
+                std::string(loc.tr("ui.title")) == "Blunder");
     expect_true("en ui.new_game lookup",
                 std::string(loc.tr("ui.new_game")) == "New Game");
-    expect_true("en sub.lets_walk lookup",
-                std::string(loc.tr("sub.lets_walk")) == "Let's walk.");
+    expect_true("en omits game-specific sub.item_shovel",
+                !loc.hasKey("sub.item_shovel") && !loc.hasKey("sub.lets_walk"));
     expect_true("load custom table",
                 loc.loadTableFromText("test_loc",
                                       "# comment\nui.new_game = Start Walk\n"));
@@ -807,11 +853,14 @@ spots:
         std::filesystem::temp_directory_path() / "blunder-world-shell-test";
     std::filesystem::remove_all(tmp);
     std::filesystem::create_directories(tmp);
+    const auto prev_shell_fs = g_runtime_global_context.m_file_system;
     GameShell::setSaveDirectoryOverride(tmp.string().c_str());
     GameShell::instance().reset();
     GameShell::instance().onPlayerBoot();
     expect_true("boot starts paused", GameShell::instance().gameplayPaused());
-    expect_true("boot starts on the cover", GameShell::instance().coverVisible());
+    expect_true("boot without configured cover starts on start screen",
+                !GameShell::instance().coverVisible() &&
+                    GameShell::instance().startVisible());
     GameShell::instance().settings().master_volume = 0.4f;
     GameShell::instance().settings().window_mode = "BORDERLESS";
     GameShell::instance().settings().auto_save = false;
@@ -874,6 +923,18 @@ spots:
                     GameShell::instance().cursorY() == 200.0f &&
                     GameShell::instance().cursorFrame() >= 0 &&
                     GameShell::instance().cursorFrame() <= 3);
+    {
+      ProjectInfo shell_cfg;
+      shell_cfg.name = "ShellTest";
+      shell_cfg.root = tmp;
+      shell_cfg.ui_theme.cover_seconds = 8.0f;
+      expect_true("write ShellTest cover config", writeProjectInfo(shell_cfg));
+    }
+    auto shell_fs = eastl::make_shared<FileSystem>();
+    FileSystemInitInfo shell_fs_init;
+    shell_fs_init.project_root = tmp;
+    shell_fs->initialize(shell_fs_init);
+    g_runtime_global_context.m_file_system = shell_fs;
     GameShell::instance().reset();
     g_runtime_global_context.setSkipGameShell(true);
     GameShell::instance().onPlayerBoot();
@@ -922,6 +983,7 @@ spots:
                 !GameShell::instance().hasPendingShellRequest(
                     GameShellRequest::ContinueLoad));
     GameShell::setSaveDirectoryOverride(nullptr);
+    g_runtime_global_context.m_file_system = prev_shell_fs;
     std::filesystem::remove_all(tmp);
   }
 
@@ -986,8 +1048,12 @@ spots:
       out.ui_theme.font_file = "Resources/Fonts/test.otf";
       out.ui_theme.font_family = "TestFont";
       out.ui_theme.cover_seconds = 2.5f;
+      out.ui_theme.credit_slide_seconds = 4.3f;
       out.ui_theme.support_url = "https://example.org/support";
       out.ui_theme.hud_slint_path = "Assets/UI/custom_hud.slint";
+      out.ui_theme.controls_action_label = "Use / Speak";
+      out.ui_theme.controls_action_hint = "Use / Speak — E";
+      out.ui_theme.bubble_labels = {"Alpha", "Beta", "Gamma"};
       out.ui_theme.reference_width = 3840.0f;
       out.ui_theme.reference_height = 2160.0f;
       out.ui_theme.default_font_size = 120.0f;
@@ -1023,10 +1089,21 @@ spots:
                   in.ui_theme.font_family == "TestFont");
       expect_near("ui_theme cover_seconds round-trips",
                   in.ui_theme.cover_seconds, 2.5f, 0.01f);
+      expect_near("ui_theme credit_slide_seconds round-trips",
+                  in.ui_theme.credit_slide_seconds, 4.3f, 0.01f);
       expect_true("ui_theme support_url round-trips",
                   in.ui_theme.support_url == "https://example.org/support");
       expect_true("ui_theme hud_slint_path round-trips",
                   in.ui_theme.hud_slint_path == "Assets/UI/custom_hud.slint");
+      expect_true("ui_theme controls_action_label round-trips",
+                  in.ui_theme.controls_action_label == "Use / Speak");
+      expect_true("ui_theme controls_action_hint round-trips",
+                  in.ui_theme.controls_action_hint == "Use / Speak — E");
+      expect_true("ui_theme bubble_labels round-trips",
+                  in.ui_theme.bubble_labels.size() == 3 &&
+                      in.ui_theme.bubble_labels[0] == "Alpha" &&
+                      in.ui_theme.bubble_labels[1] == "Beta" &&
+                      in.ui_theme.bubble_labels[2] == "Gamma");
       expect_near("ui_theme default_font_size", in.ui_theme.default_font_size, 120.0f);
       expect_near("ui_theme version_font_size", in.ui_theme.version_font_size, 92.0f);
       expect_near("ui_theme credits_title_font_size",
@@ -1073,10 +1150,18 @@ spots:
       expect_true("omitted save_subdir defaults empty", min_in.save_subdir.empty());
       expect_true("omitted cover_seconds defaults negative",
                   min_in.ui_theme.cover_seconds < 0.0f);
+      expect_true("omitted credit_slide_seconds defaults negative",
+                  min_in.ui_theme.credit_slide_seconds < 0.0f);
       expect_true("omitted support_url defaults empty",
                   min_in.ui_theme.support_url.empty());
       expect_true("omitted hud_slint_path defaults empty",
                   min_in.ui_theme.hud_slint_path.empty());
+      expect_true("omitted controls_action_label defaults empty",
+                  min_in.ui_theme.controls_action_label.empty());
+      expect_true("omitted controls_action_hint defaults empty",
+                  min_in.ui_theme.controls_action_hint.empty());
+      expect_true("omitted bubble_labels defaults empty",
+                  min_in.ui_theme.bubble_labels.empty());
       std::filesystem::remove_all(min_tmp);
 
       // GameShell::resolveSaveDirectory fallback + non-destructive migration.
@@ -1126,6 +1211,8 @@ spots:
       GameShell::instance().onPlayerBoot();
       expect_near("GameShell coverSeconds reads project.blunder",
                   GameShell::instance().coverSeconds(), 2.5f, 0.01f);
+      expect_near("GameShell creditSlideSeconds reads project.blunder",
+                  GameShell::instance().creditSlideSeconds(), 4.3f, 0.01f);
       expect_true("GameShell hudSlintPath reads project.blunder",
                   GameShell::instance().hudSlintPath() == "Assets/UI/custom_hud.slint");
       expect_true("GameShell saveSubdir reads project.blunder",

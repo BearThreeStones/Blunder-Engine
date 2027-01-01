@@ -3,6 +3,7 @@
 #include "runtime/core/base/core_export.h"
 
 #include "EASTL/string.h"
+#include "EASTL/vector.h"
 
 #include <filesystem>
 
@@ -16,6 +17,8 @@ struct ProjectUiTheme {
   eastl::string font_family;
   /// Cover duration in seconds. Negative means unset (uses kShellCoverSeconds).
   float cover_seconds{-1.0f};
+  /// Credit slide duration in seconds. Negative means unset (uses kShellCreditSlideSeconds).
+  float credit_slide_seconds{-1.0f};
   /// Optional external support URL opened/noted from the shell. Empty means unset.
   eastl::string support_url;
   /// Optional project-relative `.slint` HUD entry path. Empty falls back to PlayerHudWindow.
@@ -64,6 +67,9 @@ struct ProjectUiTheme {
   eastl::string keycap_back_texture;
   eastl::string keycap_reset_texture;
   eastl::string controls_diagram_texture;
+  eastl::string controls_action_label;
+  eastl::string controls_action_hint;
+  eastl::vector<eastl::string> bubble_labels;
   eastl::string credits_video;
 };
 

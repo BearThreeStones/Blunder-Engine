@@ -14,11 +14,56 @@ class AssetRegistry;
 class FileSystem;
 class Scene;
 
+struct SeWorldFlattenAssetIdAlias {
+  eastl::string from_id;
+  eastl::string to_id;
+};
+
+struct SeWorldFlattenGameplayGroupRule {
+  eastl::string path_contains;
+  eastl::vector<eastl::string> groups;
+};
+
+/// Data-driven per-project rules replacing hardcoded asset suite, collider,
+/// alias, gameplay group, and multi-GEO checks inside `se_world_flatten`.
+struct BLUNDER_CORE_API SeWorldFlattenRules {
+  eastl::vector<eastl::string> skip_suite_tokens;
+  eastl::vector<eastl::string> set_path_tokens;
+  eastl::vector<eastl::string> library_path_tokens;
+  eastl::vector<eastl::string> area_only_collider_tokens;
+  eastl::vector<eastl::string> multi_geo_library_tokens;
+  eastl::vector<SeWorldFlattenAssetIdAlias> missing_asset_id_aliases;
+  eastl::vector<SeWorldFlattenGameplayGroupRule> gameplay_group_rules;
+
+  bool empty() const {
+    return skip_suite_tokens.empty() && set_path_tokens.empty() &&
+           library_path_tokens.empty() && area_only_collider_tokens.empty() &&
+           multi_geo_library_tokens.empty() &&
+           missing_asset_id_aliases.empty() && gameplay_group_rules.empty();
+  }
+  void clear() {
+    skip_suite_tokens.clear();
+    set_path_tokens.clear();
+    library_path_tokens.clear();
+    area_only_collider_tokens.clear();
+    multi_geo_library_tokens.clear();
+    missing_asset_id_aliases.clear();
+    gameplay_group_rules.clear();
+  }
+
+  bool loadFromFile(const std::filesystem::path& path);
+  bool loadFromYamlText(const eastl::string& yaml_text);
+};
+
 struct SeWorldFlattenOptions {
   std::filesystem::path layout_gltf;
   std::filesystem::path asset_index_json;
   std::filesystem::path godot_root;
   std::filesystem::path output_scene;
+  /// Optional project rules YAML (loaded when `rules` is empty).
+  std::filesystem::path rules_yaml;
+  /// In-memory rules overriding `rules_yaml` when non-empty.
+  SeWorldFlattenRules rules;
   /// When set, reachable library/set/prop glTFs Import as Mesh Assets.
   AssetImportService* import_service{nullptr};
   AssetRegistry* asset_registry{nullptr};

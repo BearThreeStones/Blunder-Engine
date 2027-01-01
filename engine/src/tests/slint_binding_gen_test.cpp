@@ -82,7 +82,7 @@ struct FakePlayerHudUi {
   bool shell_bubble_visible{false};
   std::string shell_bubble_text;
   int shell_focus{-1};
-  std::string tr_title{"Dog Walk"};
+  std::string tr_title{"Blunder"};
   std::string tr_new_game{"New Game"};
   std::string tr_continue{"Continue"};
   std::string tr_settings{"Settings"};
@@ -110,6 +110,7 @@ struct FakePlayerHudUi {
   std::string tr_window_windowed{"Windowed"};
   std::string tr_window_borderless{"Borderless"};
   std::string tr_window_fullscreen{"Fullscreen"};
+  std::string tr_controls_action{"Interact — Left Click"};
   std::string settings_window_mode{"WINDOWED"};
   int settings_resolution_x{1920};
   int settings_resolution_y{1080};
@@ -268,6 +269,7 @@ struct FakePlayerHudUi {
   void set_tr_window_windowed(std::string_view v) { tr_window_windowed = v; ++set_calls; }
   void set_tr_window_borderless(std::string_view v) { tr_window_borderless = v; ++set_calls; }
   void set_tr_window_fullscreen(std::string_view v) { tr_window_fullscreen = v; ++set_calls; }
+  void set_tr_controls_action(std::string_view v) { tr_controls_action = v; ++set_calls; }
   void set_settings_window_mode(std::string_view v) { settings_window_mode = v; ++set_calls; }
   void set_settings_resolution_x(int v) { settings_resolution_x = v; ++set_calls; }
   void set_settings_resolution_y(int v) { settings_resolution_y = v; ++set_calls; }

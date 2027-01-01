@@ -195,10 +195,10 @@ void testCascadeGeometry() {
   expect_true("point at 500m outside all cascades",
               sdfgiSelectCascadeForPoint(set, cam + glm::vec3(500.0f, 0.0f, 0.0f)) == -1);
 
-  // DogWalk EnvironmentComponent::sdfgi_min_cell_size progression check.
-  const SdfgiCascadeSet dogwalk = computeSdfgiCascades(glm::vec3(0.0f), 0.14648438f);
-  expect_near("dogwalk cascade 0 extent ~9.375m", dogwalk.levels[0].extent, 9.375f, 1e-2f);
-  expect_near("dogwalk cascade 3 extent ~75.0m", dogwalk.levels[3].extent, 75.0f, 1e-2f);
+  // EnvironmentComponent::sdfgi_min_cell_size progression check (env scale).
+  const SdfgiCascadeSet env_scale = computeSdfgiCascades(glm::vec3(0.0f), 0.14648438f);
+  expect_near("env_scale cascade 0 extent ~9.375m", env_scale.levels[0].extent, 9.375f, 1e-2f);
+  expect_near("env_scale cascade 3 extent ~75.0m", env_scale.levels[3].extent, 75.0f, 1e-2f);
 
   // Voxel center <-> UVW round-trip.
   const glm::vec3 vc = sdfgiVoxelWorldCenter(set.levels[0], 10, 20, 30);
@@ -268,9 +268,9 @@ void buildMixedTestScene(Blunder::SceneInstance& scene,
 
   // 3. Paper color card (setPaperColor) -> MUST BE EXCLUDED.
   {
-    auto mat = makeMaterial("assets/Materials/snow_edge.mat", glm::vec4(1.0f));
+    auto mat = makeMaterial("assets/Materials/paper_trim.mat", glm::vec4(1.0f));
     mat->setPaperColor(glm::vec3(0.9f, 0.92f, 0.95f));
-    auto mesh = makeUnitBoxMesh("assets/Meshes/SL-hub-snow_patches.mesh.yaml", 1.0f, mat);
+    auto mesh = makeUnitBoxMesh("assets/Meshes/paper_sheet.mesh.yaml", 1.0f, mat);
     EntityId e = scene.createEntity("PaperColorCard", glm::vec3(0.0f, 4.0f, 0.0f), id_rot, one);
     MeshRendererComponent mr{};
     mr.mesh = mesh;
@@ -338,13 +338,14 @@ void buildMixedTestScene(Blunder::SceneInstance& scene,
   // 8. Water surface film -> MUST BE EXCLUDED.
   {
     Asset::Meta tmeta{};
-    tmeta.virtual_path = "assets/Textures/creek_water_surface.png";
+    tmeta.virtual_path = "assets/Textures/water_film.png";
     eastl::vector<uint8_t> px = {64, 128, 200, 255};
     auto tex = eastl::make_shared<Texture2DAsset>(eastl::move(tmeta), 1, 1, 4,
                                                   eastl::move(px));
-    auto mat = makeMaterial("assets/Materials/creek.mat", glm::vec4(1.0f),
+    auto mat = makeMaterial("assets/Materials/water.mat", glm::vec4(1.0f),
                             cgltf_alpha_mode_opaque, tex);
-    auto mesh = makeUnitBoxMesh("assets/Meshes/creek_film.mesh.yaml", 1.0f, mat);
+    mat->setWaterFilm(true);
+    auto mesh = makeUnitBoxMesh("assets/Meshes/water_film.mesh.yaml", 1.0f, mat);
     EntityId e = scene.createEntity("WaterFilm", glm::vec3(0.0f, 0.0f, -4.0f), id_rot, one);
     MeshRendererComponent mr{};
     mr.mesh = mesh;
@@ -2719,7 +2720,7 @@ void testGpuDeferredSdfgiSampling(Blunder::SlangCompiler& compiler) {
     // Zero direct + ambient light so any rendered luminance comes strictly from SDFGI!
     state.shading.light_color = glm::vec3(0.0f);
     state.shading.ambient_color = glm::vec3(0.0f);
-    state.world_look_enabled = true;
+    state.environment_enabled = true;
     state.paper_look.wear_foci[0] = glm::vec3(1000.0f, 1000.0f, 0.0f);
     state.paper_look.wear_foci[1] = glm::vec3(1000.0f, 1000.0f, 0.0f);
     state.world_environment =

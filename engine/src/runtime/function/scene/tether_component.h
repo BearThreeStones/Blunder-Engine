@@ -7,8 +7,8 @@
 
 namespace Blunder {
 
-/// Scene-authored generic tether / leash configuration.
-struct LeashComponent final {
+/// Scene-authored generic tether configuration.
+struct TetherComponent final {
   bool enabled{true};
   eastl::string primary_group;
   eastl::string handler_group;
@@ -23,19 +23,19 @@ struct LeashComponent final {
   bool lit{true};
 };
 
-inline void sanitizeLeashComponent(LeashComponent& leash) {
-  leash.max_length = std::max(leash.max_length, 0.1f);
-  leash.locking_threshold =
-      std::clamp(leash.locking_threshold, 0.0f, leash.max_length);
-  leash.ribbon_width = std::max(leash.ribbon_width, 0.001f);
-  leash.fixed_height = std::max(leash.fixed_height, 0.0f);
-  leash.color.x = std::clamp(leash.color.x, 0.0f, 1.0f);
-  leash.color.y = std::clamp(leash.color.y, 0.0f, 1.0f);
-  leash.color.z = std::clamp(leash.color.z, 0.0f, 1.0f);
+inline void sanitizeTetherComponent(TetherComponent& tether) {
+  tether.max_length = std::max(tether.max_length, 0.1f);
+  tether.locking_threshold =
+      std::clamp(tether.locking_threshold, 0.0f, tether.max_length);
+  tether.ribbon_width = std::max(tether.ribbon_width, 0.001f);
+  tether.fixed_height = std::max(tether.fixed_height, 0.0f);
+  tether.color.x = std::clamp(tether.color.x, 0.0f, 1.0f);
+  tether.color.y = std::clamp(tether.color.y, 0.0f, 1.0f);
+  tether.color.z = std::clamp(tether.color.z, 0.0f, 1.0f);
 }
 
-inline bool leashComponentsEqual(const LeashComponent& a,
-                                 const LeashComponent& b) {
+inline bool tetherComponentsEqual(const TetherComponent& a,
+                                  const TetherComponent& b) {
   return a.enabled == b.enabled && a.primary_group == b.primary_group &&
          a.handler_group == b.handler_group && a.pivot_group == b.pivot_group &&
          a.secured_anchor_entity == b.secured_anchor_entity &&

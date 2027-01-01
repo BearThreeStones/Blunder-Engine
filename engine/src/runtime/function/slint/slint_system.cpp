@@ -431,6 +431,12 @@ SlintSystem::SlintWindowAdapter::SlintWindowAdapter(
       m_vk_device(vk_device),
       m_vk_queue_family(vk_queue_family) {}
 
+SlintSystem::SlintWindowAdapter::~SlintWindowAdapter() {
+  if (g_slint_platform_instance != nullptr) {
+    g_slint_platform_instance->clearWindowAdapterIf(this);
+  }
+}
+
 SDL_Window* SlintSystem::SlintWindowAdapter::boundWindow() const {
   if (m_child_window) {
     return m_child_window;
@@ -1567,8 +1573,8 @@ void SlintSystem::bindEditorWindowCallbacks() {
   component.on_inspector_camera_edited([this](bool commit) { applyInspectorCamera(commit); });
   component.on_inspector_camera_follow_edited(
       [this](bool commit) { applyInspectorCameraFollow(commit); });
-  component.on_inspector_leash_edited(
-      [this](bool commit) { applyInspectorLeash(commit); });
+  component.on_inspector_tether_edited(
+      [this](bool commit) { applyInspectorTether(commit); });
   component.on_inspector_light_edited([this](bool commit) { applyInspectorLight(commit); });
   component.on_inspector_fog_edited([this](bool commit) { applyInspectorFog(commit); });
   component.on_inspector_environment_edited(
@@ -2319,7 +2325,6 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
     if (init_info.player_hud_mode) {
       LOG_INFO("[SlintSystem::initialize] creating Player HUD window");
       m_player_hud_mode = true;
-      auto component = ::BlunderPlayerHud::PlayerHudWindow::create();
       GameShell::instance().reloadProjectConfig();
       std::string project_root_str;
       if (g_runtime_global_context.m_file_system) {
@@ -2327,6 +2332,39 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
             g_runtime_global_context.m_file_system->getProjectRoot().generic_string();
       }
       const ProjectUiTheme& ui_theme = GameShell::instance().uiTheme();
+      const std::string hud_rel_path(ui_theme.hud_slint_path.c_str());
+      if (!hud_rel_path.empty() && !project_root_str.empty()) {
+        std::string dyn_err;
+        auto dyn = std::make_unique<SlintDynamicHud>();
+        if (dyn->loadFromProject(
+                std::filesystem::path(project_root_str), hud_rel_path,
+                std::string(ui_theme.font_file.c_str()),
+                /*show_window=*/true, &dyn_err)) {
+          m_dynamic_hud = std::move(dyn);
+          SlintDynamicHud::setActiveInstance(m_dynamic_hud.get());
+          m_player_hud_component.reset();
+          m_player_hud_vm = {};
+          m_player_hud_binding.reset();
+          m_window_adapter = g_slint_platform_instance->getWindowAdapter();
+          ASSERT(m_window_adapter);
+          m_window_adapter->setOwner(this);
+          m_window_system->setNativeEventCallback(
+              [this](const SDL_Event& event) { return processEvent(event); });
+          syncWindowChromeSize();
+          m_force_window_commit = true;
+          m_window_adapter->pollDrawableSize();
+          m_window_adapter->commitWindowSize(true);
+          LOG_INFO("[SlintSystem] dynamic player HUD initialized: {}",
+                   hud_rel_path);
+          return;
+        }
+        LOG_WARN(
+            "[SlintSystem] Dynamic HUD '{}' failed ({}); falling back to "
+            "built-in PlayerHudWindow",
+            hud_rel_path, dyn_err);
+        dyn.reset();
+      }
+      auto component = ::BlunderPlayerHud::PlayerHudWindow::create();
       const std::string configured_font = resolveProjectUiFontPath(
           project_root_str, std::string(ui_theme.font_file.c_str()));
       if (!configured_font.empty()) {
@@ -2514,6 +2552,13 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
     LOG_INFO("[SlintSystem] editor initialized");
   } catch (const std::exception& e) {
     LOG_ERROR("[SlintSystem::initialize] {}", e.what());
+    if (m_dynamic_hud) {
+      if (SlintDynamicHud::activeInstance() == m_dynamic_hud.get()) {
+        SlintDynamicHud::setActiveInstance(nullptr);
+      }
+      m_dynamic_hud->unload();
+      m_dynamic_hud.reset();
+    }
     m_window_component.reset();
     m_player_hud_component.reset();
     m_project_manager_component.reset();
@@ -2525,6 +2570,13 @@ void SlintSystem::initialize(const SlintSystemInitInfo& init_info) {
     }
   } catch (...) {
     LOG_ERROR("[SlintSystem::initialize] unknown exception");
+    if (m_dynamic_hud) {
+      if (SlintDynamicHud::activeInstance() == m_dynamic_hud.get()) {
+        SlintDynamicHud::setActiveInstance(nullptr);
+      }
+      m_dynamic_hud->unload();
+      m_dynamic_hud.reset();
+    }
     m_window_component.reset();
     m_player_hud_component.reset();
     m_project_manager_component.reset();
@@ -2621,6 +2673,14 @@ void SlintSystem::shutdown() {
     m_project_manager_binding.reset();
   }
 
+  if (m_dynamic_hud) {
+    if (SlintDynamicHud::activeInstance() == m_dynamic_hud.get()) {
+      SlintDynamicHud::setActiveInstance(nullptr);
+    }
+    m_dynamic_hud->unload();
+    m_dynamic_hud.reset();
+  }
+
   if (m_player_hud_component) {
     m_player_hud_component->operator->()->hide();
     m_player_hud_component.reset();
@@ -2659,6 +2719,8 @@ void SlintSystem::clearViewportExternalTexture() {
     ui.set_viewport_image(slint::Image{});
     m_player_hud_vm.viewport_image_ready = false;
     m_player_hud_binding.push(m_player_hud_vm, ui);
+  } else if (hasDynamicHud()) {
+    m_dynamic_hud->setViewportImage(slint::Image{}, false);
   }
   markFullSkiaRefresh();
 }
@@ -2721,7 +2783,7 @@ void SlintSystem::logViewportPresentPathOnce(const bool zero_copy_present) const
 
 void SlintSystem::applyPendingViewportInvalidate() {
   if (!m_pending_viewport_invalidate ||
-      (!m_window_component && !m_player_hud_component)) {
+      (!m_window_component && !m_player_hud_component && !hasDynamicHud())) {
     return;
   }
   m_pending_viewport_invalidate = false;
@@ -2983,8 +3045,8 @@ void SlintSystem::setViewportExternalTexture(uint64_t image, uint32_t format,
                                              uint32_t height,
                                              bool request_composite) {
   m_last_viewport_external_bind_ok = false;
-  if ((!m_window_component && !m_player_hud_component) || image == 0 ||
-      width == 0 || height == 0) {
+  if ((!m_window_component && !m_player_hud_component && !hasDynamicHud()) ||
+      image == 0 || width == 0 || height == 0) {
     return;
   }
   if (m_slint_dispatch_depth > 0) {
@@ -3021,6 +3083,8 @@ void SlintSystem::setViewportExternalTexture(uint64_t image, uint32_t format,
         ui.set_viewport_image(viewport_image);
         m_player_hud_vm.viewport_image_ready = true;
         m_player_hud_binding.push(m_player_hud_vm, ui);
+      } else if (hasDynamicHud()) {
+        m_dynamic_hud->setViewportImage(viewport_image, true);
       }
       m_borrowed_viewport_image_bound = true;
       m_borrowed_viewport_vk_image = image;
@@ -3161,8 +3225,8 @@ void SlintSystem::setViewportImageInternal(const uint8_t* pixels_rgba,
                                            uint32_t width, uint32_t height,
                                            bool allow_during_dispatch,
                                            bool request_composite) {
-  if ((!m_window_component && !m_player_hud_component) || !pixels_rgba ||
-      width == 0 || height == 0) {
+  if ((!m_window_component && !m_player_hud_component && !hasDynamicHud()) ||
+      !pixels_rgba || width == 0 || height == 0) {
     return;
   }
   if (!allow_during_dispatch && m_slint_dispatch_depth > 0) {
@@ -3191,6 +3255,8 @@ void SlintSystem::setViewportImageInternal(const uint8_t* pixels_rgba,
     } else if (m_player_hud_component) {
       m_player_hud_vm.viewport_image_ready = image_ready;
       m_player_hud_binding.push(m_player_hud_vm, *m_player_hud_component->operator->());
+    } else if (hasDynamicHud()) {
+      m_dynamic_hud->setViewportImage(image, image_ready);
     }
     m_viewport_image_dirty = size_changed;
     m_viewport_image_stale = !image_ready;
@@ -3514,7 +3580,22 @@ void SlintSystem::syncGameShell() {
     m_player_hud_vm.tr_off = loc.tr("ui.off");
     m_player_hud_vm.tr_window_windowed = loc.tr("ui.window_windowed");
     m_player_hud_vm.tr_window_borderless = loc.tr("ui.window_borderless");
+    const ProjectUiTheme& ui_theme = shell.uiTheme();
+    const ProjectInputSettings& input_cfg = shell.inputSettings();
     m_player_hud_vm.tr_window_fullscreen = loc.tr("ui.window_fullscreen");
+    if (!ui_theme.controls_action_hint.empty()) {
+      m_player_hud_vm.tr_controls_action =
+          ui_theme.controls_action_hint.c_str();
+    } else if (loc.hasKey("ui.controls_action")) {
+      m_player_hud_vm.tr_controls_action = loc.tr("ui.controls_action");
+    } else {
+      m_player_hud_vm.tr_controls_action = "Interact — Left Click";
+    }
+    std::vector<std::string> bubble_labels;
+    bubble_labels.reserve(ui_theme.bubble_labels.size());
+    for (const eastl::string& label : ui_theme.bubble_labels) {
+      bubble_labels.emplace_back(label.c_str());
+    }
     ShellChromeState chrome;
     if (shell.coverVisible()) {
       chrome.screen = ShellChromeScreen::cover;
@@ -3529,6 +3610,8 @@ void SlintSystem::syncGameShell() {
       chrome.screen = ShellChromeScreen::gameplay;
     }
     chrome.cover_age = shell.coverAge();
+    chrome.cover_seconds = shell.coverSeconds();
+    chrome.credit_slide_seconds = shell.creditSlideSeconds();
     chrome.continue_enabled = shell.continueEnabled();
     chrome.can_save = shell.canSave();
     chrome.walked = shell.walked();
@@ -3536,10 +3619,12 @@ void SlintSystem::syncGameShell() {
     chrome.wordmark_visible = shell.wordmarkVisible();
     chrome.wordmark_rising = shell.wordmarkRising();
     chrome.return_focus_settings = shell.returnFocusSettings();
-    chrome.bubble = static_cast<ShellBubble>(shell.bubble());
+    chrome.bubble_slot = shell.bubble();
+    chrome.bubble_labels = &bubble_labels;
+    chrome.action_label = ui_theme.controls_action_label.empty()
+                              ? nullptr
+                              : ui_theme.controls_action_label.c_str();
     const ShellChromeView presented = presentShellChrome(chrome, 1280.0f, 720.0f);
-    const ProjectUiTheme& ui_theme = shell.uiTheme();
-    const ProjectInputSettings& input_cfg = shell.inputSettings();
     auto pack_argb = [](const float c[4]) -> std::uint32_t {
       auto ch = [](float v) -> std::uint32_t {
         const float clamped = std::clamp(v, 0.0f, 1.0f);
@@ -3833,7 +3918,9 @@ void SlintSystem::syncGameShell() {
 
     m_player_hud_vm.shell_wordmark_visible = presented.wordmark_visible;
     m_player_hud_vm.shell_wordmark_rise = shell.wordmarkRise();
-    m_player_hud_vm.shell_bubble_visible = presented.bubble != ShellBubble::none;
+    m_player_hud_vm.shell_bubble_visible =
+        presented.bubble_slot != kShellBubbleNone &&
+        !presented.bubble_name.empty();
     m_player_hud_vm.shell_bubble_text = presented.bubble_name;
     const bool gameplay_screen = chrome.screen == ShellChromeScreen::gameplay;
     const bool show_custom_cursor =
@@ -5011,9 +5098,9 @@ void SlintSystem::applyInspectorColorHex(int target,
         ui->set_inspector_env_bg_color_b(b);
         break;
       case 10:
-        ui->set_inspector_leash_color_r(r);
-        ui->set_inspector_leash_color_g(g);
-        ui->set_inspector_leash_color_b(b);
+        ui->set_inspector_tether_color_r(r);
+        ui->set_inspector_tether_color_g(g);
+        ui->set_inspector_tether_color_b(b);
         break;
       default:
         return;
@@ -5034,7 +5121,7 @@ void SlintSystem::applyInspectorColorHex(int target,
     return;
   }
   if (target == 10) {
-    applyInspectorLeash(true);
+    applyInspectorTether(true);
     return;
   }
   const int field = target == 1 ? 0 : (target == 2 ? 3 : (target == 3 ? 4 : 5));
@@ -5248,7 +5335,7 @@ void SlintSystem::syncInspectorFromSelection() {
       syncInspectorSkeletonModifiersFromSelection();
       syncInspectorCameraFromSelection();
       syncInspectorCameraFollowFromSelection();
-      syncInspectorLeashFromSelection();
+      syncInspectorTetherFromSelection();
       syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
       syncInspectorEnvironmentFromSelection();
@@ -5277,7 +5364,7 @@ void SlintSystem::syncInspectorFromSelection() {
       syncInspectorSkeletonModifiersFromSelection();
       syncInspectorCameraFromSelection();
       syncInspectorCameraFollowFromSelection();
-      syncInspectorLeashFromSelection();
+      syncInspectorTetherFromSelection();
       syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
       syncInspectorEnvironmentFromSelection();
@@ -5431,7 +5518,7 @@ void SlintSystem::syncInspectorFromSelection() {
     syncInspectorSkeletonModifiersFromSelection();
     syncInspectorCameraFromSelection();
     syncInspectorCameraFollowFromSelection();
-    syncInspectorLeashFromSelection();
+    syncInspectorTetherFromSelection();
     syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
       syncInspectorEnvironmentFromSelection();
@@ -6827,7 +6914,7 @@ void SlintSystem::syncInspectorCameraFollowFromSelection() {
       ui->set_inspector_follow_far_fov(follow->far_fov);
       ui->set_inspector_follow_look_height(follow->look_height);
       ui->set_inspector_follow_zoom_threshold(follow->zoom_out_threshold);
-      ui->set_inspector_follow_max_leash(follow->max_leash_length);
+      ui->set_inspector_follow_max_tether(follow->max_tether_length);
       ui->set_inspector_follow_close_share(follow->close_share);
       ui->set_inspector_follow_far_share(follow->far_share);
       ui->set_inspector_follow_pan_limit(follow->pan_limit);
@@ -6884,7 +6971,7 @@ void SlintSystem::applyInspectorCameraFollow(bool commit) {
     after.far_fov = ui->get_inspector_follow_far_fov();
     after.look_height = ui->get_inspector_follow_look_height();
     after.zoom_out_threshold = ui->get_inspector_follow_zoom_threshold();
-    after.max_leash_length = ui->get_inspector_follow_max_leash();
+    after.max_tether_length = ui->get_inspector_follow_max_tether();
     after.close_share = ui->get_inspector_follow_close_share();
     after.far_share = ui->get_inspector_follow_far_share();
     after.pan_limit = ui->get_inspector_follow_pan_limit();
@@ -6933,7 +7020,7 @@ void SlintSystem::applyInspectorCameraFollow(bool commit) {
   }
 }
 
-void SlintSystem::syncInspectorLeashFromSelection() {
+void SlintSystem::syncInspectorTetherFromSelection() {
   if (!m_window_component || m_applying_inspector_sync) {
     return;
   }
@@ -6948,42 +7035,42 @@ void SlintSystem::syncInspectorLeashFromSelection() {
     ScopedDispatchGuard guard(m_slint_dispatch_depth);
     auto& ui = *m_window_component;
     if (!selection || !scene || !selection->hasSelection()) {
-      ui->set_inspector_has_leash(false);
+      ui->set_inspector_has_tether(false);
       return;
     }
     const eastl::vector<EntityId> ids = selection->getSelectedIds();
     if (ids.size() != 1) {
-      ui->set_inspector_has_leash(false);
+      ui->set_inspector_has_tether(false);
       return;
     }
-    if (const LeashComponent* leash = scene->getLeash(ids[0])) {
-      ui->set_inspector_has_leash(true);
-      ui->set_inspector_leash_enabled(leash->enabled);
-      ui->set_inspector_leash_primary_group(
-          slint::SharedString(leash->primary_group.c_str()));
-      ui->set_inspector_leash_handler_group(
-          slint::SharedString(leash->handler_group.c_str()));
-      ui->set_inspector_leash_pivot_group(
-          slint::SharedString(leash->pivot_group.c_str()));
-      ui->set_inspector_leash_secured_anchor(
-          slint::SharedString(leash->secured_anchor_entity.c_str()));
-      ui->set_inspector_leash_max_length(leash->max_length);
-      ui->set_inspector_leash_locking_threshold(leash->locking_threshold);
-      ui->set_inspector_leash_ribbon_width(leash->ribbon_width);
-      ui->set_inspector_leash_color_r(leash->color.r);
-      ui->set_inspector_leash_color_g(leash->color.g);
-      ui->set_inspector_leash_color_b(leash->color.b);
-      ui->set_inspector_leash_fixed_height(leash->fixed_height);
-      ui->set_inspector_leash_start_secured(leash->start_secured);
+    if (const TetherComponent* tether = scene->getTether(ids[0])) {
+      ui->set_inspector_has_tether(true);
+      ui->set_inspector_tether_enabled(tether->enabled);
+      ui->set_inspector_tether_primary_group(
+          slint::SharedString(tether->primary_group.c_str()));
+      ui->set_inspector_tether_handler_group(
+          slint::SharedString(tether->handler_group.c_str()));
+      ui->set_inspector_tether_pivot_group(
+          slint::SharedString(tether->pivot_group.c_str()));
+      ui->set_inspector_tether_secured_anchor(
+          slint::SharedString(tether->secured_anchor_entity.c_str()));
+      ui->set_inspector_tether_max_length(tether->max_length);
+      ui->set_inspector_tether_locking_threshold(tether->locking_threshold);
+      ui->set_inspector_tether_ribbon_width(tether->ribbon_width);
+      ui->set_inspector_tether_color_r(tether->color.r);
+      ui->set_inspector_tether_color_g(tether->color.g);
+      ui->set_inspector_tether_color_b(tether->color.b);
+      ui->set_inspector_tether_fixed_height(tether->fixed_height);
+      ui->set_inspector_tether_start_secured(tether->start_secured);
     } else {
-      ui->set_inspector_has_leash(false);
+      ui->set_inspector_has_tether(false);
     }
   } catch (const std::exception& e) {
-    LOG_ERROR("[SlintSystem::syncInspectorLeashFromSelection] {}", e.what());
+    LOG_ERROR("[SlintSystem::syncInspectorTetherFromSelection] {}", e.what());
   }
 }
 
-void SlintSystem::applyInspectorLeash(bool commit) {
+void SlintSystem::applyInspectorTether(bool commit) {
   if (!m_window_component || m_applying_inspector_sync) {
     return;
   }
@@ -7001,58 +7088,58 @@ void SlintSystem::applyInspectorLeash(bool commit) {
     return;
   }
   const EntityId entity_id = ids[0];
-  const LeashComponent* existing_leash = scene->getLeash(entity_id);
-  if (existing_leash == nullptr) {
+  const TetherComponent* existing_tether = scene->getTether(entity_id);
+  if (existing_tether == nullptr) {
     return;
   }
   try {
     const auto& ui = *m_window_component;
-    const LeashComponent existing = *existing_leash;
-    LeashComponent after = existing;
-    after.enabled = ui->get_inspector_leash_enabled();
-    after.primary_group = eastl::string(ui->get_inspector_leash_primary_group().data());
-    after.handler_group = eastl::string(ui->get_inspector_leash_handler_group().data());
-    after.pivot_group = eastl::string(ui->get_inspector_leash_pivot_group().data());
+    const TetherComponent existing = *existing_tether;
+    TetherComponent after = existing;
+    after.enabled = ui->get_inspector_tether_enabled();
+    after.primary_group = eastl::string(ui->get_inspector_tether_primary_group().data());
+    after.handler_group = eastl::string(ui->get_inspector_tether_handler_group().data());
+    after.pivot_group = eastl::string(ui->get_inspector_tether_pivot_group().data());
     after.secured_anchor_entity =
-        eastl::string(ui->get_inspector_leash_secured_anchor().data());
-    after.max_length = ui->get_inspector_leash_max_length();
-    after.locking_threshold = ui->get_inspector_leash_locking_threshold();
-    after.ribbon_width = ui->get_inspector_leash_ribbon_width();
-    after.color = Vec3(ui->get_inspector_leash_color_r(),
-                       ui->get_inspector_leash_color_g(),
-                       ui->get_inspector_leash_color_b());
-    after.fixed_height = ui->get_inspector_leash_fixed_height();
-    after.start_secured = ui->get_inspector_leash_start_secured();
-    sanitizeLeashComponent(after);
-    if (leashComponentsEqual(existing, after) && !m_inspector_leash_edit_open) {
+        eastl::string(ui->get_inspector_tether_secured_anchor().data());
+    after.max_length = ui->get_inspector_tether_max_length();
+    after.locking_threshold = ui->get_inspector_tether_locking_threshold();
+    after.ribbon_width = ui->get_inspector_tether_ribbon_width();
+    after.color = Vec3(ui->get_inspector_tether_color_r(),
+                       ui->get_inspector_tether_color_g(),
+                       ui->get_inspector_tether_color_b());
+    after.fixed_height = ui->get_inspector_tether_fixed_height();
+    after.start_secured = ui->get_inspector_tether_start_secured();
+    sanitizeTetherComponent(after);
+    if (tetherComponentsEqual(existing, after) && !m_inspector_tether_edit_open) {
       return;
     }
     if (!commit) {
-      if (!m_inspector_leash_edit_open) {
-        m_inspector_leash_edit_before = existing;
-        m_inspector_leash_edit_open = true;
+      if (!m_inspector_tether_edit_open) {
+        m_inspector_tether_edit_before = existing;
+        m_inspector_tether_edit_open = true;
       }
-      if (!leashComponentsEqual(existing, after)) {
-        scene->setLeash(entity_id, after);
+      if (!tetherComponentsEqual(existing, after)) {
+        scene->setTether(entity_id, after);
       }
       return;
     }
-    const LeashComponent command_before =
-        m_inspector_leash_edit_open ? m_inspector_leash_edit_before : existing;
-    m_inspector_leash_edit_open = false;
-    if (leashComponentsEqual(command_before, after)) {
+    const TetherComponent command_before =
+        m_inspector_tether_edit_open ? m_inspector_tether_edit_before : existing;
+    m_inspector_tether_edit_open = false;
+    if (tetherComponentsEqual(command_before, after)) {
       return;
     }
-    scene->setLeash(entity_id, after);
-    pushDocumentCommand(makeSetLeashComponentCommand(
+    scene->setTether(entity_id, after);
+    pushDocumentCommand(makeSetTetherComponentCommand(
         scene, entity_id, command_before, after, SelectionSnapshot{entity_id},
         SelectionSnapshot{entity_id}));
     if (services->editor_scene_edit) {
       services->editor_scene_edit->markDirty();
     }
-    syncInspectorLeashFromSelection();
+    syncInspectorTetherFromSelection();
   } catch (const std::exception& e) {
-    LOG_ERROR("[SlintSystem::applyInspectorLeash] {}", e.what());
+    LOG_ERROR("[SlintSystem::applyInspectorTether] {}", e.what());
   }
 }
 
@@ -7408,7 +7495,8 @@ void SlintSystem::applyInspectorAddUniqueAttachment(const eastl::string& kind_na
     const bool created_anything =
         result.created_object || result.created_skeleton || result.created_player ||
         result.created_tree || result.created_camera ||
-        result.created_camera_follow || result.created_light ||
+        result.created_camera_follow || result.created_tether ||
+        result.created_light ||
         result.created_fog || result.created_environment ||
         result.created_collider || result.created_character_controller;
     if (!created_anything) {
@@ -7421,7 +7509,7 @@ void SlintSystem::applyInspectorAddUniqueAttachment(const eastl::string& kind_na
     syncInspectorSkeletonModifiersFromSelection();
     syncInspectorCameraFromSelection();
     syncInspectorCameraFollowFromSelection();
-    syncInspectorLeashFromSelection();
+    syncInspectorTetherFromSelection();
     syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
       syncInspectorEnvironmentFromSelection();
@@ -7638,7 +7726,7 @@ void SlintSystem::applyInspectorRemoveUniqueAttachment(const eastl::string& kind
     syncInspectorSkeletonModifiersFromSelection();
     syncInspectorCameraFromSelection();
     syncInspectorCameraFollowFromSelection();
-    syncInspectorLeashFromSelection();
+    syncInspectorTetherFromSelection();
     syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
       syncInspectorEnvironmentFromSelection();
@@ -10556,8 +10644,8 @@ void SlintSystem::syncWindowChromeSize(int override_logical_w,
                                        int override_logical_h) {
   // Player HUD has no editor MainEditorWindow; still must size the Slint root
   // to the HWND or the viewport Image stays at preferred 1280x720 in a corner.
-  if ((!m_window_component && !m_player_hud_component) || !m_window_system ||
-      !m_window_adapter) {
+  if ((!m_window_component && !m_player_hud_component && !hasDynamicHud()) ||
+      !m_window_system || !m_window_adapter) {
     return;
   }
 
@@ -11677,7 +11765,7 @@ void SlintSystem::syncNativeFloatingWindows(const DockLayoutModel& model) {
         snapshot.inspector_follow_look_height = main.get_inspector_follow_look_height();
         snapshot.inspector_follow_zoom_threshold =
             main.get_inspector_follow_zoom_threshold();
-        snapshot.inspector_follow_max_leash = main.get_inspector_follow_max_leash();
+        snapshot.inspector_follow_max_tether = main.get_inspector_follow_max_tether();
         snapshot.inspector_follow_close_share = main.get_inspector_follow_close_share();
         snapshot.inspector_follow_far_share = main.get_inspector_follow_far_share();
         snapshot.inspector_follow_pan_limit = main.get_inspector_follow_pan_limit();
@@ -11691,26 +11779,26 @@ void SlintSystem::syncNativeFloatingWindows(const DockLayoutModel& model) {
             main.get_inspector_follow_secondary_group().data();
         snapshot.inspector_camera_follow_expanded =
             main.get_inspector_camera_follow_expanded();
-        snapshot.inspector_has_leash = main.get_inspector_has_leash();
-        snapshot.inspector_leash_enabled = main.get_inspector_leash_enabled();
-        snapshot.inspector_leash_primary_group =
-            main.get_inspector_leash_primary_group().data();
-        snapshot.inspector_leash_handler_group =
-            main.get_inspector_leash_handler_group().data();
-        snapshot.inspector_leash_pivot_group =
-            main.get_inspector_leash_pivot_group().data();
-        snapshot.inspector_leash_secured_anchor =
-            main.get_inspector_leash_secured_anchor().data();
-        snapshot.inspector_leash_max_length = main.get_inspector_leash_max_length();
-        snapshot.inspector_leash_locking_threshold =
-            main.get_inspector_leash_locking_threshold();
-        snapshot.inspector_leash_ribbon_width = main.get_inspector_leash_ribbon_width();
-        snapshot.inspector_leash_color_r = main.get_inspector_leash_color_r();
-        snapshot.inspector_leash_color_g = main.get_inspector_leash_color_g();
-        snapshot.inspector_leash_color_b = main.get_inspector_leash_color_b();
-        snapshot.inspector_leash_fixed_height = main.get_inspector_leash_fixed_height();
-        snapshot.inspector_leash_start_secured = main.get_inspector_leash_start_secured();
-        snapshot.inspector_leash_expanded = main.get_inspector_leash_expanded();
+        snapshot.inspector_has_tether = main.get_inspector_has_tether();
+        snapshot.inspector_tether_enabled = main.get_inspector_tether_enabled();
+        snapshot.inspector_tether_primary_group =
+            main.get_inspector_tether_primary_group().data();
+        snapshot.inspector_tether_handler_group =
+            main.get_inspector_tether_handler_group().data();
+        snapshot.inspector_tether_pivot_group =
+            main.get_inspector_tether_pivot_group().data();
+        snapshot.inspector_tether_secured_anchor =
+            main.get_inspector_tether_secured_anchor().data();
+        snapshot.inspector_tether_max_length = main.get_inspector_tether_max_length();
+        snapshot.inspector_tether_locking_threshold =
+            main.get_inspector_tether_locking_threshold();
+        snapshot.inspector_tether_ribbon_width = main.get_inspector_tether_ribbon_width();
+        snapshot.inspector_tether_color_r = main.get_inspector_tether_color_r();
+        snapshot.inspector_tether_color_g = main.get_inspector_tether_color_g();
+        snapshot.inspector_tether_color_b = main.get_inspector_tether_color_b();
+        snapshot.inspector_tether_fixed_height = main.get_inspector_tether_fixed_height();
+        snapshot.inspector_tether_start_secured = main.get_inspector_tether_start_secured();
+        snapshot.inspector_tether_expanded = main.get_inspector_tether_expanded();
         snapshot.inspector_has_light = main.get_inspector_has_light();
         snapshot.inspector_light_type = main.get_inspector_light_type();
         snapshot.inspector_light_color_r = main.get_inspector_light_color_r();
@@ -12342,7 +12430,7 @@ void SlintSystem::wireNativeFloatingCallbacks() {
     main.set_inspector_follow_far_fov(back.inspector_follow_far_fov);
     main.set_inspector_follow_look_height(back.inspector_follow_look_height);
     main.set_inspector_follow_zoom_threshold(back.inspector_follow_zoom_threshold);
-    main.set_inspector_follow_max_leash(back.inspector_follow_max_leash);
+    main.set_inspector_follow_max_tether(back.inspector_follow_max_tether);
     main.set_inspector_follow_close_share(back.inspector_follow_close_share);
     main.set_inspector_follow_far_share(back.inspector_follow_far_share);
     main.set_inspector_follow_pan_limit(back.inspector_follow_pan_limit);
@@ -12353,23 +12441,23 @@ void SlintSystem::wireNativeFloatingCallbacks() {
         slint::SharedString(back.inspector_follow_primary_group.c_str()));
     main.set_inspector_follow_secondary_group(
         slint::SharedString(back.inspector_follow_secondary_group.c_str()));
-    main.set_inspector_leash_enabled(back.inspector_leash_enabled);
-    main.set_inspector_leash_primary_group(
-        slint::SharedString(back.inspector_leash_primary_group.c_str()));
-    main.set_inspector_leash_handler_group(
-        slint::SharedString(back.inspector_leash_handler_group.c_str()));
-    main.set_inspector_leash_pivot_group(
-        slint::SharedString(back.inspector_leash_pivot_group.c_str()));
-    main.set_inspector_leash_secured_anchor(
-        slint::SharedString(back.inspector_leash_secured_anchor.c_str()));
-    main.set_inspector_leash_max_length(back.inspector_leash_max_length);
-    main.set_inspector_leash_locking_threshold(back.inspector_leash_locking_threshold);
-    main.set_inspector_leash_ribbon_width(back.inspector_leash_ribbon_width);
-    main.set_inspector_leash_color_r(back.inspector_leash_color_r);
-    main.set_inspector_leash_color_g(back.inspector_leash_color_g);
-    main.set_inspector_leash_color_b(back.inspector_leash_color_b);
-    main.set_inspector_leash_fixed_height(back.inspector_leash_fixed_height);
-    main.set_inspector_leash_start_secured(back.inspector_leash_start_secured);
+    main.set_inspector_tether_enabled(back.inspector_tether_enabled);
+    main.set_inspector_tether_primary_group(
+        slint::SharedString(back.inspector_tether_primary_group.c_str()));
+    main.set_inspector_tether_handler_group(
+        slint::SharedString(back.inspector_tether_handler_group.c_str()));
+    main.set_inspector_tether_pivot_group(
+        slint::SharedString(back.inspector_tether_pivot_group.c_str()));
+    main.set_inspector_tether_secured_anchor(
+        slint::SharedString(back.inspector_tether_secured_anchor.c_str()));
+    main.set_inspector_tether_max_length(back.inspector_tether_max_length);
+    main.set_inspector_tether_locking_threshold(back.inspector_tether_locking_threshold);
+    main.set_inspector_tether_ribbon_width(back.inspector_tether_ribbon_width);
+    main.set_inspector_tether_color_r(back.inspector_tether_color_r);
+    main.set_inspector_tether_color_g(back.inspector_tether_color_g);
+    main.set_inspector_tether_color_b(back.inspector_tether_color_b);
+    main.set_inspector_tether_fixed_height(back.inspector_tether_fixed_height);
+    main.set_inspector_tether_start_secured(back.inspector_tether_start_secured);
     main.set_inspector_light_type(back.inspector_light_type);
     main.set_inspector_light_color_r(back.inspector_light_color_r);
     main.set_inspector_light_color_g(back.inspector_light_color_g);
@@ -12436,8 +12524,8 @@ void SlintSystem::wireNativeFloatingCallbacks() {
   callbacks.on_inspector_camera_follow_edited = [this](bool commit) {
     applyInspectorCameraFollow(commit);
   };
-  callbacks.on_inspector_leash_edited = [this](bool commit) {
-    applyInspectorLeash(commit);
+  callbacks.on_inspector_tether_edited = [this](bool commit) {
+    applyInspectorTether(commit);
   };
   callbacks.on_inspector_light_edited = [this](bool commit) { applyInspectorLight(commit); };
   callbacks.on_inspector_fog_edited = [this](bool commit) { applyInspectorFog(commit); };
@@ -13441,7 +13529,7 @@ bool SlintSystem::processEvent(const SDL_Event& event) {
 
   if (!m_window_adapter ||
       (!m_window_component && !m_project_manager_component &&
-       !m_player_hud_component)) {
+       !m_player_hud_component && !hasDynamicHud())) {
     return false;
   }
   bool consumed = false;

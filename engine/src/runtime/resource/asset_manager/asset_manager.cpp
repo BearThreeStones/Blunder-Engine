@@ -425,6 +425,19 @@ void AssetManager::initialize(const AssetManagerInitInfo& info) {
 
   m_file_system = info.file_system;
   m_gltf_document_open_count = 0;
+  m_material_import_rules.clear();
+  if (!m_file_system->getProjectRoot().empty()) {
+    const std::filesystem::path rules_path =
+        m_file_system->getProjectRoot() / "material_import_rules.yaml";
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(rules_path, ec)) {
+      if (m_material_import_rules.loadFromFile(rules_path)) {
+        LOG_INFO("[AssetManager] loaded {} material import rules from {}",
+                 m_material_import_rules.material_rules.size(),
+                 rules_path.generic_string());
+      }
+    }
+  }
   m_is_initialized = true;
   LOG_INFO(
       "[AssetManager] initialized (assets: {}, resources: {})",
@@ -439,6 +452,7 @@ void AssetManager::shutdown() {
   clearCache();
   m_pending_gltf_materials.clear();
   m_asset_compiler.reset();
+  m_material_import_rules.clear();
   m_inside_cook_request = false;
   m_file_system = nullptr;
   m_is_initialized = false;
@@ -514,6 +528,8 @@ void AssetManager::writeCookedMeshMaterialSidecar(
   sidecar.double_sided = material->isDoubleSided();
   sidecar.unlit = material->isUnlit();
   sidecar.camera_fade = material->isCameraFadeEnabled();
+  sidecar.paper_card = material->isPaperCard();
+  sidecar.water_film = material->isWaterFilm();
   if (material->getBaseColorTextureAsset()) {
     sidecar.base_color_texture =
         material->getBaseColorTextureAsset()->getVirtualPath();
@@ -541,7 +557,6 @@ bool AssetManager::applyCookedMeshMaterialSidecar(
     return false;
   }
   if (mesh->getMaterialAsset()) {
-    mesh->getMaterialAsset()->promoteWaterSurfaceFilmToOpaque();
     return true;
   }
   const std::filesystem::path path = cookedMeshMaterialPath(*m_file_system, guid);
@@ -556,39 +571,41 @@ bool AssetManager::applyCookedMeshMaterialSidecar(
   if (!AssetYaml::parseMeshCookedMaterialSidecar(yaml_text, sidecar)) {
     return false;
   }
-  sidecar.metallic_factor = resolveImportedMetallicFactor(
-      sidecar.metallic_factor, GltfMaterialExtras{},
-      sidecar.metallic_roughness_texture.c_str());
 
-  if (sidecar.base_color_texture.empty()) {
-    bool dummy_paper_set =
-        meshSourceLooksLikeDummyPathSet(mesh->getVirtualPath().c_str()) ||
-        meshSourceLooksLikeDummySnowPatchSet(mesh->getVirtualPath().c_str()) ||
-        meshSourceLooksLikeWorldCreek(mesh->getVirtualPath().c_str());
-    if (!dummy_paper_set && !mesh->getAbsolutePath().empty()) {
+  if (sidecar.base_color_texture.empty() &&
+      !m_material_import_rules.rehydrate_empty_albedo_mesh_tokens.empty()) {
+    bool rehydrate = m_material_import_rules.shouldRehydrateEmptyAlbedo(
+        mesh->getVirtualPath().c_str());
+    if (!rehydrate && !mesh->getAbsolutePath().empty()) {
       const auto abs = mesh->getAbsolutePath().generic_string();
-      dummy_paper_set = meshSourceLooksLikeDummyPathSet(abs.c_str()) ||
-                        meshSourceLooksLikeDummySnowPatchSet(abs.c_str()) ||
-                        meshSourceLooksLikeWorldCreek(abs.c_str());
+      rehydrate = m_material_import_rules.shouldRehydrateEmptyAlbedo(abs.c_str());
     }
-    if (!dummy_paper_set) {
-      eastl::string yaml_text;
+    if (!rehydrate) {
+      eastl::string desc_yaml;
       MeshAssetDescriptor descriptor{};
       if (!mesh->getAbsolutePath().empty() &&
-          m_file_system->readText(mesh->getAbsolutePath(), yaml_text) &&
-          AssetYaml::parseMeshDescriptor(yaml_text, descriptor)) {
-        dummy_paper_set =
-            meshSourceLooksLikeDummyPathSet(descriptor.source.c_str()) ||
-            meshSourceLooksLikeDummySnowPatchSet(descriptor.source.c_str()) ||
-            meshSourceLooksLikeWorldCreek(descriptor.source.c_str());
+          m_file_system->readText(mesh->getAbsolutePath(), desc_yaml) &&
+          AssetYaml::parseMeshDescriptor(desc_yaml, descriptor)) {
+        rehydrate = m_material_import_rules.shouldRehydrateEmptyAlbedo(
+            descriptor.source.c_str());
       }
     }
-    if (dummy_paper_set) {
-      // Godot remaps DUMMY-path-* / DUMMY-snow_patch_* onto paper albedo, and
-      // SL-world-creek onto creek-bed / creek-snow_edge / water albedo. Old
-      // sidecars stored empty URIs, so re-hydrate.
+    if (rehydrate) {
+      // Old sidecars stored empty albedo URIs for meshes remapped by project
+      // material import rules, so re-hydrate from source.
       return false;
     }
+  }
+
+  const MaterialImportRuleEval eval = m_material_import_rules.evaluate(
+      nullptr, sidecar.base_color_texture.c_str(),
+      sidecar.metallic_roughness_texture.c_str());
+  const bool roughness_only =
+      !eval.roughness_only_exempt &&
+      metallicRoughnessUriIsRoughnessOnly(
+          sidecar.metallic_roughness_texture.c_str());
+  if (sidecar.metallic_factor > 0.999f && roughness_only) {
+    sidecar.metallic_factor = 0.0f;
   }
 
   auto loadSlot = [this](const eastl::string& virtual_path)
@@ -627,25 +644,19 @@ bool AssetManager::applyCookedMeshMaterialSidecar(
       static_cast<cgltf_alpha_mode>(sidecar.alpha_mode), sidecar.alpha_cutoff,
       sidecar.double_sided, sidecar.unlit);
   material->setCameraFadeEnabled(sidecar.camera_fade);
-  const bool plateau_snow = textureUriIsPlateauSnowAlbedo(sidecar.base_color_texture.c_str());
-  const bool wall_snow = textureUriIsWallSnowAlbedo(sidecar.base_color_texture.c_str());
-  const bool creek_paper = textureUriIsCreekPaperAlbedo(sidecar.base_color_texture.c_str());
-  const bool water_film =
-      textureUriIsWaterSurfaceFilm(sidecar.base_color_texture.c_str());
-  if (!water_film &&
-      (textureUriIsPaperGrain(sidecar.normal_texture.c_str()) ||
-       metallicRoughnessUriIsRoughnessOnly(
-           sidecar.metallic_roughness_texture.c_str()) ||
-       textureUriIsPathPaperAlbedo(sidecar.base_color_texture.c_str()) ||
-       textureUriIsSnowPatchAlbedo(sidecar.base_color_texture.c_str()) ||
-       plateau_snow || wall_snow || creek_paper)) {
+  if (eval.has_double_sided && eval.double_sided) {
+    material->setDoubleSided(true);
+  }
+  const bool water_film = sidecar.water_film || eval.water_film;
+  if (water_film) {
+    material->applyWaterSurfaceFilmRules(
+        sidecar.promote_water_to_opaque || eval.promote_water_to_opaque);
+  } else if (sidecar.paper_card || eval.paper_card ||
+             textureUriIsPaperGrain(sidecar.normal_texture.c_str()) ||
+             roughness_only) {
     material->markPaperCard();
-    if (plateau_snow || wall_snow || creek_paper) {
-      material->setDoubleSided(true);
-    }
   }
   material->promoteOpaqueTexturedBlendToMask();
-  material->promoteWaterSurfaceFilmToOpaque();
   mesh->setMaterialAsset(eastl::move(material));
   if (!sidecar.base_color_texture.empty() && mesh->getMaterialAsset() &&
       !mesh->getMaterialAsset()->hasBaseColorTexture()) {

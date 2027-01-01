@@ -229,7 +229,7 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<ulong, byte*, byte*, int> animation_tree_set_state_blend2;
     public delegate* unmanaged[Cdecl]<ulong, byte*, int, int> animation_tree_get_current_state;
     public delegate* unmanaged[Cdecl]<ulong, byte*, int*, int> skeleton_modifier_add;
-    public delegate* unmanaged[Cdecl]<WalkDriveValues*, int> walk_submit;
+    public delegate* unmanaged[Cdecl]<BlunderWalkDrive*, int> walk_submit;
     public delegate* unmanaged[Cdecl]<ulong, int, float*, int> line3d_path_length;
     public delegate* unmanaged[Cdecl]<float, float, float, float, float, int>
         audio_set_bus_volumes;
@@ -330,6 +330,46 @@ public unsafe struct BlunderNativeAbi
         hud_poll_callback;
     public delegate* unmanaged[Cdecl]<byte*, void*, int>
         lifecycle_set_destroy_hook;
+}
+
+/// <summary>
+/// Managed mirror of native <c>BlunderWalkDrive</c> (C-ABI v24).
+/// Layout must match <c>engine_c_abi.h</c> field-for-field.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct BlunderWalkDrive
+{
+    public float dog_cap;
+    public float accel;
+    public float turn_angle;
+    public float turn_full;
+    public float walk_match;
+    public float run_factor;
+    public float move_gate;
+    public float leash_max;
+    public float sag_gone;
+    public float spring_power;
+    public float kid_walk;
+    public float pull_start;
+    public float pull_full;
+    public float kid_pull_cap;
+    public float slide_cap;
+    public float pull_back_past;
+    public float yank_fall;
+    public float catch_up_distance;
+    public float catch_up_ramp;
+    public float camera_close;
+    public float camera_far;
+    public float camera_zoom_near;
+    public float camera_leash_max;
+    public int pose;
+    public int ice;
+    public float stick_x;
+    public float stick_y;
+    public int use_stick;
+    public float stamina;
+    public int fallen;
+    public int use_stamina;
 }
 
 /// <summary>

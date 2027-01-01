@@ -11,7 +11,7 @@
 namespace Blunder::UiGenerated {
 
 struct PlayerHudWindowViewModel {
-  static constexpr std::size_t k_property_count = 136;
+  static constexpr std::size_t k_property_count = 137;
   static constexpr std::size_t k_two_way_count = 19;
   std::string ui_font_family{""};
   float ui_ref_width{3840.0f};
@@ -103,7 +103,7 @@ struct PlayerHudWindowViewModel {
   bool shell_bubble_visible{false};
   std::string shell_bubble_text{""};
   int shell_focus{-1};
-  std::string tr_title{"Dog Walk"};
+  std::string tr_title{"Blunder"};
   std::string tr_new_game{"New Game"};
   std::string tr_continue{"Continue"};
   std::string tr_settings{"Settings"};
@@ -131,6 +131,7 @@ struct PlayerHudWindowViewModel {
   std::string tr_window_windowed{"Windowed"};
   std::string tr_window_borderless{"Borderless"};
   std::string tr_window_fullscreen{"Fullscreen"};
+  std::string tr_controls_action{"Interact — Left Click"};
   std::string settings_window_mode{"WINDOWED"};
   int settings_resolution_x{1920};
   int settings_resolution_y{1080};
@@ -914,6 +915,11 @@ struct PlayerHudWindowBinding {
     if (!initialized || !UiBinding::sameScalar(vm.tr_window_fullscreen, last.tr_window_fullscreen)) {
       ui.set_tr_window_fullscreen(UiBinding::toUiString(vm.tr_window_fullscreen));
       last.tr_window_fullscreen = vm.tr_window_fullscreen;
+      changed = true;
+    }
+    if (!initialized || !UiBinding::sameScalar(vm.tr_controls_action, last.tr_controls_action)) {
+      ui.set_tr_controls_action(UiBinding::toUiString(vm.tr_controls_action));
+      last.tr_controls_action = vm.tr_controls_action;
       changed = true;
     }
     if (!initialized || !UiBinding::sameScalar(vm.settings_window_mode, last.settings_window_mode)) {

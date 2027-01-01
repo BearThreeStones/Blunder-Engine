@@ -15,11 +15,13 @@ public sealed class CameraFollow
         CameraRig.SecondaryId = secondary?.Id ?? 0;
     }
 
-    public void SetLeashLength(float length)
+    public void SetTetherLength(float length)
     {
-        CameraRig.LeashOverride = true;
-        CameraRig.LeashLength = length;
+        CameraRig.TetherOverride = true;
+        CameraRig.TetherLength = length;
     }
+
+    public void SetLeashLength(float length) => SetTetherLength(length);
 
     public void SetHybridBlend(float blend) => CameraRig.HybridBlend = blend;
 
@@ -49,12 +51,12 @@ public sealed class CameraFollow
     /// Close share, far share, the distance where zoom starts, and the
     /// distance where the far share is reached. The game chooses the numbers.
     /// </summary>
-    public void SetFraming(float closeShare, float farShare, float zoomOut, float maxLeash)
+    public void SetFraming(float closeShare, float farShare, float zoomOut, float maxTether)
     {
         CameraRig.CloseShare = closeShare;
         CameraRig.FarShare = farShare;
         CameraRig.ZoomOutThreshold = zoomOut;
-        CameraRig.MaxLeashLength = maxLeash;
+        CameraRig.MaxTetherLength = maxTether;
     }
 
     public void SetDofEnabled(bool enabled) => CameraRig.DofEnabled = enabled;

@@ -524,7 +524,7 @@ void serializeAndParseColliderCctAndGroups() {
   walker.character_controller.step_height = 0.3f;
   walker.character_controller.snap_length = 0.2f;
   walker.character_controller.skin = 0.04f;
-  walker.behaviours.push_back({"DogWalk.WalkProbe", static_cast<BehaviourId>(1), {}});
+  walker.behaviours.push_back({"Tests.WalkProbe", static_cast<BehaviourId>(1), {}});
 
   scene.getEntities().push_back(eastl::move(floor));
   scene.getEntities().push_back(eastl::move(ice));
@@ -541,7 +541,7 @@ void serializeAndParseColliderCctAndGroups() {
   expect_true("json contains TerrainIce",
               json.find("TerrainIce") != eastl::string::npos);
   expect_true("json contains WalkProbe",
-              json.find("DogWalk.WalkProbe") != eastl::string::npos);
+              json.find("Tests.WalkProbe") != eastl::string::npos);
 
   Scene loaded;
   expect_true("deserialize collider/cct/groups",
@@ -564,7 +564,7 @@ void serializeAndParseColliderCctAndGroups() {
                   float_near(out_walker.character_controller.height, 1.8f));
   expect_true("walker behaviour",
               out_walker.behaviours.size() == 1 &&
-                  out_walker.behaviours[0].type == "DogWalk.WalkProbe");
+                  out_walker.behaviours[0].type == "Tests.WalkProbe");
 }
 
 void instantiateColliderAndGroups() {
@@ -1032,7 +1032,7 @@ void serializeAndParseEnvironmentFogEmissionAndLightNegative() {
   }
 }
 
-void serializeAndParseCameraFollowAndLeash() {
+void serializeAndParseCameraFollowAndTether() {
   using namespace Blunder;
   ensureLogger();
 
@@ -1055,7 +1055,7 @@ void serializeAndParseCameraFollowAndLeash() {
   cam.camera_follow.far_fov = 34.0f;
   cam.camera_follow.look_height = 0.8f;
   cam.camera_follow.zoom_out_threshold = 2.5f;
-  cam.camera_follow.max_leash_length = 7.0f;
+  cam.camera_follow.max_tether_length = 7.0f;
   cam.camera_follow.close_share = 0.35f;
   cam.camera_follow.far_share = 1.15f;
   cam.camera_follow.pan_limit = 2.25f;
@@ -1065,34 +1065,37 @@ void serializeAndParseCameraFollowAndLeash() {
   cam.camera_follow.primary_group = "Dog";
   cam.camera_follow.secondary_group = "Kid";
 
-  SceneEntityDefinition leash;
-  leash.name = "Tether";
-  leash.has_leash = true;
-  leash.leash.enabled = true;
-  leash.leash.primary_group = "Primary";
-  leash.leash.handler_group = "Handler";
-  leash.leash.pivot_group = "Pivots";
-  leash.leash.secured_anchor_entity = "PostAnchor";
-  leash.leash.max_length = 5.5f;
-  leash.leash.locking_threshold = 4.25f;
-  leash.leash.ribbon_width = 0.04f;
-  leash.leash.color = Vec3(0.9f, 0.25f, 0.15f);
-  leash.leash.fixed_height = 0.45f;
-  leash.leash.start_secured = true;
+  SceneEntityDefinition tether;
+  tether.name = "Tether";
+  tether.has_tether = true;
+  tether.tether.enabled = true;
+  tether.tether.primary_group = "Primary";
+  tether.tether.handler_group = "Handler";
+  tether.tether.pivot_group = "Pivots";
+  tether.tether.secured_anchor_entity = "PostAnchor";
+  tether.tether.max_length = 5.5f;
+  tether.tether.locking_threshold = 4.25f;
+  tether.tether.ribbon_width = 0.04f;
+  tether.tether.color = Vec3(0.9f, 0.25f, 0.15f);
+  tether.tether.fixed_height = 0.45f;
+  tether.tether.start_secured = true;
+  tether.tether.lit = false;
 
   scene.getEntities().push_back(eastl::move(cam));
-  scene.getEntities().push_back(eastl::move(leash));
+  scene.getEntities().push_back(eastl::move(tether));
 
   eastl::string json;
-  expect_true("serialize cameraFollow and leash",
+  expect_true("serialize cameraFollow and tether",
               SceneSerializer::serialize(scene, json));
   expect_true("json contains cameraFollow",
               json.find("\"cameraFollow\"") != eastl::string::npos);
-  expect_true("json contains leash",
-              json.find("\"leash\"") != eastl::string::npos);
+  expect_true("json contains maxTetherLength",
+              json.find("\"maxTetherLength\"") != eastl::string::npos);
+  expect_true("json contains tether",
+              json.find("\"tether\"") != eastl::string::npos);
 
   Scene loaded;
-  expect_true("deserialize cameraFollow and leash",
+  expect_true("deserialize cameraFollow and tether",
               SceneSerializer::deserialize(json, loaded));
   expect_true("two entities restored", loaded.getEntities().size() == 2);
   if (loaded.getEntities().size() == 2) {
@@ -1104,52 +1107,117 @@ void serializeAndParseCameraFollowAndLeash() {
     expect_true("follow near/far pitch restored",
                 float_near(f.near_pitch_degrees, 35.0f) &&
                     float_near(f.far_pitch_degrees, 48.0f));
+    expect_true("follow max tether length restored",
+                float_near(f.max_tether_length, 7.0f));
     expect_true("follow pan limit restored", float_near(f.pan_limit, 2.25f));
     expect_true("follow groups restored",
                 f.primary_group == "Dog" && f.secondary_group == "Kid");
 
-    const LeashComponent& l = loaded.getEntities()[1].leash;
-    expect_true("has_leash restored", loaded.getEntities()[1].has_leash);
-    expect_true("leash groups restored",
-                l.primary_group == "Primary" && l.handler_group == "Handler" &&
-                    l.pivot_group == "Pivots");
-    expect_true("leash anchor restored",
-                l.secured_anchor_entity == "PostAnchor" && l.start_secured);
-    expect_true("leash lengths restored",
-                float_near(l.max_length, 5.5f) &&
-                    float_near(l.locking_threshold, 4.25f) &&
-                    float_near(l.ribbon_width, 0.04f) &&
-                    float_near(l.fixed_height, 0.45f));
-    expect_true("leash color restored",
-                float_near(l.color.x, 0.9f) && float_near(l.color.y, 0.25f) &&
-                    float_near(l.color.z, 0.15f));
+    const TetherComponent& t = loaded.getEntities()[1].tether;
+    expect_true("has_tether restored", loaded.getEntities()[1].has_tether);
+    expect_true("tether groups restored",
+                t.primary_group == "Primary" && t.handler_group == "Handler" &&
+                    t.pivot_group == "Pivots");
+    expect_true("tether anchor restored",
+                t.secured_anchor_entity == "PostAnchor" && t.start_secured &&
+                    !t.lit);
+    expect_true("tether lengths restored",
+                float_near(t.max_length, 5.5f) &&
+                    float_near(t.locking_threshold, 4.25f) &&
+                    float_near(t.ribbon_width, 0.04f) &&
+                    float_near(t.fixed_height, 0.45f));
+    expect_true("tether color restored",
+                float_near(t.color.x, 0.9f) && float_near(t.color.y, 0.25f) &&
+                    float_near(t.color.z, 0.15f));
   }
 
-  // Backward compatibility: legacy "dogGroup" key populates primary_group.
+  // Backward compatibility: legacy "leash" + "dogGroup" + "maxLeashLength".
   const char* kLegacyLeash = R"({
   "type": "Scene",
   "guid": "ffffffff-ffff-4fff-8fff-ffffffffffff",
   "entities": [
     {
-      "name": "Leash",
+      "name": "Cam",
+      "position": [0, 0, 0],
+      "rotation": [0, 0, 0],
+      "rotationMode": "euler_degrees",
+      "cameraFollow": {
+        "enabled": true,
+        "zoomOutThreshold": 2.0,
+        "maxLeashLength": 8.5
+      }
+    },
+    {
+      "name": "TetherLegacy",
       "position": [0, 0, 0],
       "rotation": [0, 0, 0],
       "rotationMode": "euler_degrees",
       "leash": {
-        "dogGroup": "Chocomel",
-        "handlerGroup": "Pinda",
+        "dogGroup": "Hero",
+        "handlerGroup": "Partner",
         "maxLength": 6.0
       }
     }
   ]
 })";
   Scene legacy;
-  expect_true("deserialize legacy dogGroup leash",
+  expect_true("deserialize legacy leash and maxLeashLength",
               SceneSerializer::deserialize(eastl::string(kLegacyLeash), legacy));
+  expect_true("legacy maxLeashLength mapped to max_tether_length",
+              legacy.getEntities().size() == 2 &&
+                  legacy.getEntities()[0].has_camera_follow &&
+                  float_near(legacy.getEntities()[0].camera_follow.max_tether_length, 8.5f));
   expect_true("legacy dogGroup mapped to primary_group",
-              legacy.getEntities().size() == 1 &&
-                  legacy.getEntities()[0].has_leash &&
-                  legacy.getEntities()[0].leash.primary_group == "Chocomel");
+              legacy.getEntities().size() == 2 &&
+                  legacy.getEntities()[1].has_tether &&
+                  legacy.getEntities()[1].tether.primary_group == "Hero" &&
+                  legacy.getEntities()[1].tether.handler_group == "Partner" &&
+                  float_near(legacy.getEntities()[1].tether.max_length, 6.0f));
+
+  // Precedence: canonical "tether" and "maxTetherLength" win over legacy aliases.
+  const char* kBothKeys = R"({
+  "type": "Scene",
+  "guid": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+  "entities": [
+    {
+      "name": "Cam",
+      "position": [0, 0, 0],
+      "rotation": [0, 0, 0],
+      "rotationMode": "euler_degrees",
+      "cameraFollow": {
+        "zoomOutThreshold": 2.0,
+        "maxLeashLength": 9.0,
+        "maxTetherLength": 5.5
+      }
+    },
+    {
+      "name": "Both",
+      "position": [0, 0, 0],
+      "rotation": [0, 0, 0],
+      "rotationMode": "euler_degrees",
+      "leash": {
+        "primaryGroup": "LegacyPrimary",
+        "maxLength": 3.0
+      },
+      "tether": {
+        "primaryGroup": "CanonPrimary",
+        "maxLength": 7.5
+      }
+    }
+  ]
+})";
+  Scene both;
+  expect_true("deserialize both canonical and legacy keys",
+              SceneSerializer::deserialize(eastl::string(kBothKeys), both));
+  expect_true("canonical maxTetherLength wins over maxLeashLength",
+              both.getEntities().size() == 2 &&
+                  both.getEntities()[0].has_camera_follow &&
+                  float_near(both.getEntities()[0].camera_follow.max_tether_length, 5.5f));
+  expect_true("canonical tether wins over legacy leash",
+              both.getEntities().size() == 2 &&
+                  both.getEntities()[1].has_tether &&
+                  both.getEntities()[1].tether.primary_group == "CanonPrimary" &&
+                  float_near(both.getEntities()[1].tether.max_length, 7.5f));
 }
 
 }  // namespace
@@ -1172,7 +1240,7 @@ int main() {
   serializeAndParseAnimationPlayerPhase2Defaults();
   serializeAndParseAnimationTreeTopology();
   serializeAndParseEnvironmentFogEmissionAndLightNegative();
-  serializeAndParseCameraFollowAndLeash();
+  serializeAndParseCameraFollowAndTether();
   deserializeLegacyEntityWithoutAnimation();
   deserializeLegacyEntityWithoutCamera();
 

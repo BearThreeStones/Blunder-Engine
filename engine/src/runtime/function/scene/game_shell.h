@@ -136,6 +136,7 @@ class BLUNDER_CORE_API GameShell final {
   const ProjectUiTheme& uiTheme() const { return m_ui_theme; }
   const ProjectInputSettings& inputSettings() const { return m_input_settings; }
   float coverSeconds() const;
+  float creditSlideSeconds() const;
   const eastl::string& hudSlintPath() const { return m_ui_theme.hud_slint_path; }
   const eastl::string& saveSubdir() const { return m_save_subdir; }
   void reloadProjectConfig();

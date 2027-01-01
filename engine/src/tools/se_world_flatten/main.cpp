@@ -19,7 +19,7 @@ void printUsage() {
       stderr,
       "Usage: se_world_flatten --godot-root <path> --project-root <path>\n"
       "       [--layout <SE-world.gltf>] [--asset-index <asset_index.json>]\n"
-      "       [--out <scene.asset>] [--no-import]\n");
+      "       [--rules <se_world_flatten_rules.yaml>] [--out <scene.asset>] [--no-import]\n");
 }
 
 std::string fileSha256OrSize(const std::filesystem::path& path) {
@@ -38,6 +38,7 @@ int main(int argc, char** argv) {
   std::filesystem::path project_root;
   std::filesystem::path layout;
   std::filesystem::path asset_index;
+  std::filesystem::path rules_yaml;
   std::filesystem::path out_scene;
   bool do_import = true;
 
@@ -50,6 +51,8 @@ int main(int argc, char** argv) {
       layout = argv[++i];
     } else if (std::strcmp(argv[i], "--asset-index") == 0 && i + 1 < argc) {
       asset_index = argv[++i];
+    } else if (std::strcmp(argv[i], "--rules") == 0 && i + 1 < argc) {
+      rules_yaml = argv[++i];
     } else if (std::strcmp(argv[i], "--out") == 0 && i + 1 < argc) {
       out_scene = argv[++i];
     } else if (std::strcmp(argv[i], "--no-import") == 0) {
@@ -104,6 +107,16 @@ int main(int argc, char** argv) {
   options.asset_index_json = asset_index;
   options.godot_root = godot_root;
   options.output_scene = out_scene;
+  if (!rules_yaml.empty()) {
+    options.rules_yaml = rules_yaml;
+  } else {
+    const std::filesystem::path default_rules =
+        project_root / "se_world_flatten_rules.yaml";
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(default_rules, ec)) {
+      options.rules_yaml = default_rules;
+    }
+  }
   options.file_system = file_system.get();
   options.asset_registry = &registry;
   if (do_import) {

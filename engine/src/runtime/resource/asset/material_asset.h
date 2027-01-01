@@ -96,6 +96,7 @@ class MaterialAsset final : public Asset {
   bool isPaperCard() const {
     return m_paper_card || m_has_paper_color;
   }
+  bool isWaterFilm() const { return m_water_film; }
   const glm::vec3& getPaperColor() const { return m_paper_color; }
   bool isBlendTransparent() const {
     return m_alpha_mode == cgltf_alpha_mode_blend;
@@ -156,30 +157,19 @@ class MaterialAsset final : public Asset {
     m_paper_color = value;
   }
   void markPaperCard() { m_paper_card = true; }
+  void setPaperCard(bool value) { m_paper_card = value; }
+  void setWaterFilm(bool value) { m_water_film = value; }
 
-  /// Godot water films are BLEND with albedo alpha 0.2–0.4 over a vertex-colored
-  /// bed. COLOR_0 now multiplies albedo, but the paper shader is still missing,
-  /// so that film is nearly invisible and does not write depth (editor grid
-  /// shows in the hole).
-  /// Pond ice (`ice_surface_squiggles`) becomes opaque cyan so the pond fills.
-  /// Creek water stays BLEND: its albedo is near-black (mean RGB ~26) and
-  /// extras still carry `paper_color`; opaque MASK/unlit hides `creek-bed`
-  /// paper and reads as an empty trench. Bubbles stay transparent.
-  void promoteWaterSurfaceFilmToOpaque() {
-    eastl::string path;
-    if (m_base_color_texture_asset) {
-      path = m_base_color_texture_asset->getVirtualPath();
-    }
-    const bool ice = path.find("ice_surface_squiggles") != eastl::string::npos;
-    const bool creek = path.find("creek_water_surface") != eastl::string::npos;
-    if (!ice && !creek) {
-      return;
-    }
+  /// Applies generic water-surface film normalization (clears paper-card flags,
+  /// forces dielectric specular). When `promote_blend_to_opaque` is true, a
+  /// BLEND film with alpha < 1 is promoted to opaque depth-writing geometry.
+  void applyWaterSurfaceFilmRules(bool promote_blend_to_opaque) {
+    m_water_film = true;
     m_paper_card = false;
     m_has_paper_color = false;
     m_metallic_factor = 0.0f;
     m_specular_color = glm::vec3(0.04f);
-    if (ice && m_alpha_mode == cgltf_alpha_mode_blend &&
+    if (promote_blend_to_opaque && m_alpha_mode == cgltf_alpha_mode_blend &&
         m_base_color_factor.a < 0.999f) {
       m_alpha_mode = cgltf_alpha_mode_opaque;
       m_base_color_factor.a = 1.0f;
@@ -205,6 +195,7 @@ class MaterialAsset final : public Asset {
   bool m_unlit{false};
   bool m_camera_fade{false};
   bool m_paper_card{false};
+  bool m_water_film{false};
   bool m_has_paper_color{false};
   glm::vec3 m_paper_color{1.0f};
 };

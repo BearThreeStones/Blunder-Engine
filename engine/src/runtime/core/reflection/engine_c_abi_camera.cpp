@@ -10,7 +10,7 @@
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/game_shell.h"
-#include "runtime/function/scene/leash_component.h"
+#include "runtime/function/scene/tether_component.h"
 #include "runtime/function/scene/play_camera_resolve.h"
 #include "runtime/platform/input/gameplay_input.h"
 #include "runtime/function/scene/scene_instance.h"
@@ -164,7 +164,7 @@ int blunder_camera_get_follow(BlunderObjectId id, float* out_floats_16,
     out_floats_16[7] = follow->far_fov;
     out_floats_16[8] = follow->look_height;
     out_floats_16[9] = follow->zoom_out_threshold;
-    out_floats_16[10] = follow->max_leash_length;
+    out_floats_16[10] = follow->max_tether_length;
     out_floats_16[11] = follow->close_share;
     out_floats_16[12] = follow->far_share;
     out_floats_16[13] = follow->pan_limit;
@@ -192,27 +192,27 @@ int blunder_leash_get_config(BlunderObjectId id, float* out_floats_7,
   if (scene == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
-  const LeashComponent* leash = scene->getLeash(object->getEntityId());
-  if (leash == nullptr) {
+  const TetherComponent* tether = scene->getTether(object->getEntityId());
+  if (tether == nullptr) {
     return BLUNDER_ENGINE_ERROR;
   }
   if (out_floats_7 != nullptr) {
-    out_floats_7[0] = leash->max_length;
-    out_floats_7[1] = leash->locking_threshold;
-    out_floats_7[2] = leash->ribbon_width;
-    out_floats_7[3] = leash->fixed_height;
-    out_floats_7[4] = leash->color.x;
-    out_floats_7[5] = leash->color.y;
-    out_floats_7[6] = leash->color.z;
+    out_floats_7[0] = tether->max_length;
+    out_floats_7[1] = tether->locking_threshold;
+    out_floats_7[2] = tether->ribbon_width;
+    out_floats_7[3] = tether->fixed_height;
+    out_floats_7[4] = tether->color.x;
+    out_floats_7[5] = tether->color.y;
+    out_floats_7[6] = tether->color.z;
   }
   if (out_flags_2 != nullptr) {
-    out_flags_2[0] = leash->enabled ? 1 : 0;
-    out_flags_2[1] = leash->start_secured ? 1 : 0;
+    out_flags_2[0] = tether->enabled ? 1 : 0;
+    out_flags_2[1] = tether->start_secured ? 1 : 0;
   }
-  copyCString(leash->primary_group, out_primary_group, primary_cap);
-  copyCString(leash->handler_group, out_handler_group, handler_cap);
-  copyCString(leash->pivot_group, out_pivot_group, pivot_cap);
-  copyCString(leash->secured_anchor_entity, out_anchor_entity, anchor_cap);
+  copyCString(tether->primary_group, out_primary_group, primary_cap);
+  copyCString(tether->handler_group, out_handler_group, handler_cap);
+  copyCString(tether->pivot_group, out_pivot_group, pivot_cap);
+  copyCString(tether->secured_anchor_entity, out_anchor_entity, anchor_cap);
   return BLUNDER_ENGINE_OK;
 }
 

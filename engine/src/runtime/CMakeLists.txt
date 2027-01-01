@@ -283,6 +283,8 @@ add_library(blunder_engine_core SHARED
     "resource/asset/material_asset.h"
     "resource/asset/gltf_material_extras.h"
     "resource/asset/gltf_material_extras.cpp"
+    "resource/asset/material_import_rules.h"
+    "resource/asset/material_import_rules.cpp"
     "resource/asset/shader_asset.h"
     "resource/asset/mesh_asset.h"
     "resource/asset/texture2d_asset.h"
@@ -624,10 +626,6 @@ endif()
 # PUBLIC so engine_editor main.cpp sees the define (PRIVATE would not propagate).
 option(BLUNDER_PACKAGED_BUILD
     "Omit compile-time BLUNDER_PROJECT_ROOT (packaged editor)" OFF)
-if(NOT DEFINED BLUNDER_DEFAULT_PROJECT_ROOT OR BLUNDER_DEFAULT_PROJECT_ROOT STREQUAL "")
-    set(BLUNDER_DEFAULT_PROJECT_ROOT "E:/Blunder Projects/Test")
-endif()
-
 if(NOT BLUNDER_PACKAGED_BUILD AND NOT BLUNDER_DEFAULT_PROJECT_ROOT STREQUAL "")
     target_compile_definitions(blunder_engine_core
         PUBLIC

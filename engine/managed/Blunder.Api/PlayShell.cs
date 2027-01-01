@@ -38,9 +38,6 @@ public static class PlayShell
     static uint s_managedPendingRequests;
 
     public const int BubbleNone = 0;
-    public const int BubbleBranch = 1;
-    public const int BubbleSnowman = 2;
-    public const int BubbleTreat = 3;
 
     public const int BusSfx = 3;
     public const int BusUi = 4;

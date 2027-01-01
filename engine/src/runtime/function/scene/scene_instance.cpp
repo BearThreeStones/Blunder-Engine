@@ -543,10 +543,10 @@ bool SceneInstance::instantiate(const Scene& scene) {
       sanitizeCameraFollowComponent(follow);
       setCameraFollow(ids[i], eastl::move(follow));
     }
-    if (definition.has_leash) {
-      LeashComponent leash = definition.leash;
-      sanitizeLeashComponent(leash);
-      setLeash(ids[i], eastl::move(leash));
+    if (definition.has_tether) {
+      TetherComponent tether = definition.tether;
+      sanitizeTetherComponent(tether);
+      setTether(ids[i], eastl::move(tether));
     }
   }
 
@@ -611,7 +611,7 @@ void SceneInstance::clear() {
   m_pending_mesh_renderer_count = 0;
   m_cameras.clear();
   m_camera_follows.clear();
-  m_leashes.clear();
+  m_tethers.clear();
   m_lights.clear();
   m_fogs.clear();
   m_colliders.clear();
@@ -890,30 +890,30 @@ void SceneInstance::clearCameraFollow(EntityId id) {
   m_camera_follows.remove(id);
 }
 
-void SceneInstance::setLeash(EntityId id, LeashComponent leash) {
+void SceneInstance::setTether(EntityId id, TetherComponent tether) {
   if (!isValidEntity(id)) {
     return;
   }
-  sanitizeLeashComponent(leash);
-  m_leashes.emplaceOrReplace(id, eastl::move(leash));
+  sanitizeTetherComponent(tether);
+  m_tethers.emplaceOrReplace(id, eastl::move(tether));
 }
 
-const LeashComponent* SceneInstance::getLeash(EntityId id) const {
+const TetherComponent* SceneInstance::getTether(EntityId id) const {
   if (isTombstoned(id)) {
     return nullptr;
   }
-  return m_leashes.tryGet(id);
+  return m_tethers.tryGet(id);
 }
 
-LeashComponent* SceneInstance::getLeash(EntityId id) {
+TetherComponent* SceneInstance::getTether(EntityId id) {
   if (isTombstoned(id)) {
     return nullptr;
   }
-  return m_leashes.tryGet(id);
+  return m_tethers.tryGet(id);
 }
 
-void SceneInstance::clearLeash(EntityId id) {
-  m_leashes.remove(id);
+void SceneInstance::clearTether(EntityId id) {
+  m_tethers.remove(id);
 }
 
 void SceneInstance::setEnvironment(EntityId id, EnvironmentComponent environment) {
@@ -1335,7 +1335,7 @@ bool SceneInstance::destroyEntity(EntityId id) {
   m_mesh_renderers.remove(id);
   m_cameras.remove(id);
   m_camera_follows.remove(id);
-  m_leashes.remove(id);
+  m_tethers.remove(id);
   m_lights.remove(id);
   m_fogs.remove(id);
   m_colliders.remove(id);
@@ -1746,9 +1746,9 @@ bool SceneInstance::exportToScene(Scene& out_scene) const {
       definition.has_camera_follow = true;
       definition.camera_follow = *follow;
     }
-    if (const LeashComponent* leash = getLeash(entity_id)) {
-      definition.has_leash = true;
-      definition.leash = *leash;
+    if (const TetherComponent* tether = getTether(entity_id)) {
+      definition.has_tether = true;
+      definition.tether = *tether;
     }
 
     if (const ColliderComponent* collider = getCollider(entity_id)) {

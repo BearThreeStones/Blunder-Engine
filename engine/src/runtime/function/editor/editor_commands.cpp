@@ -184,22 +184,22 @@ class SetCameraFollowComponentCommand final : public IEditorCommand {
   }
 };
 
-class SetLeashComponentCommand final : public IEditorCommand {
+class SetTetherComponentCommand final : public IEditorCommand {
  public:
   SceneInstance* scene{nullptr};
   EntityId entity_id{k_invalid_entity_id};
-  LeashComponent before_leash{};
-  LeashComponent after_leash{};
+  TetherComponent before_tether{};
+  TetherComponent after_tether{};
 
-  void undo() override { apply(before_leash); }
-  void redo() override { apply(after_leash); }
+  void undo() override { apply(before_tether); }
+  void redo() override { apply(after_tether); }
 
  private:
-  void apply(const LeashComponent& leash) {
+  void apply(const TetherComponent& tether) {
     if (scene == nullptr || !isValid(entity_id)) {
       return;
     }
-    scene->setLeash(entity_id, leash);
+    scene->setTether(entity_id, tether);
   }
 };
 
@@ -820,15 +820,15 @@ eastl::unique_ptr<IEditorCommand> makeSetCameraFollowComponentCommand(
   return command;
 }
 
-eastl::unique_ptr<IEditorCommand> makeSetLeashComponentCommand(
+eastl::unique_ptr<IEditorCommand> makeSetTetherComponentCommand(
     SceneInstance* scene, EntityId entity_id,
-    const LeashComponent& before_leash, const LeashComponent& after_leash,
+    const TetherComponent& before_tether, const TetherComponent& after_tether,
     SelectionSnapshot selection_before, SelectionSnapshot selection_after) {
-  auto command = eastl::make_unique<SetLeashComponentCommand>();
+  auto command = eastl::make_unique<SetTetherComponentCommand>();
   command->scene = scene;
   command->entity_id = entity_id;
-  command->before_leash = before_leash;
-  command->after_leash = after_leash;
+  command->before_tether = before_tether;
+  command->after_tether = after_tether;
   command->selection_before = selection_before;
   command->selection_after = selection_after;
   stampPlayV1(*command, entity_id);

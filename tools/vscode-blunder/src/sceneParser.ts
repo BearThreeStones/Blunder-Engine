@@ -43,6 +43,7 @@ export interface ParsedScene {
 const KNOWN_COMPONENT_KEYS = new Set([
   'camera',
   'cameraFollow',
+  'tether',
   'leash',
   'light',
   'fog',

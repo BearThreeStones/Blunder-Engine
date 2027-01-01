@@ -3,6 +3,7 @@
 #include "runtime/platform/file_system/file_system.h"
 #include "runtime/resource/asset/gltf_material_extras.h"
 #include "runtime/resource/asset/material_asset.h"
+#include "runtime/resource/asset/material_import_rules.h"
 #include "runtime/resource/asset/mesh_asset.h"
 #include "runtime/resource/asset/texture2d_asset.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
@@ -251,142 +252,108 @@ void resolvePolicy() {
                   "resources/se-world/pine_leaves_roughness_01.png"));
   expect_true("packed orm helper false",
               !metallicRoughnessUriIsRoughnessOnly("packed_orm.png"));
-  expect_true("creek water roughness is not paper atlas",
-              !metallicRoughnessUriIsRoughnessOnly(
-                  "resources/se-world/assets/textures/"
-                  "creek_water_surface-roughness.png"));
+  expect_true("roughness atlas helper ignores non-roughness",
+              !metallicRoughnessUriIsRoughnessOnly("albedo_map.png"));
   expect_true("paper_rough is paper grain",
               textureUriIsPaperGrain(
-                  "resources/se-world/assets/textures/paper_rough_256.png"));
+                  "resources/Models/paper_rough_256.png"));
   expect_true("albedo is not paper grain",
               !textureUriIsPaperGrain("pine_leaves_albedo_01.png"));
-  expect_true("dummy path pond name",
-              materialNameIsDummyPath("DUMMY-path-pond"));
-  expect_true("pine is not dummy path", !materialNameIsDummyPath("pine_tree"));
-  expect_true("pond albedo file",
-              dummyPathAlbedoFileName("DUMMY-path-pond") != nullptr &&
-                  std::strcmp(dummyPathAlbedoFileName("DUMMY-path-pond"),
-                              "path_7_albedo.png") == 0);
-  expect_true("fence albedo file",
-              dummyPathAlbedoFileName("DUMMY-path-fence") != nullptr &&
-                  std::strcmp(dummyPathAlbedoFileName("DUMMY-path-fence"),
-                              "path_1_albedo.png") == 0);
-  expect_true("path_7 uri is paper albedo",
-              textureUriIsPathPaperAlbedo(
-                  "resources/se-world/assets/lib/textures/path_7_albedo.png"));
-  expect_true("pine albedo is not path paper",
-              !textureUriIsPathPaperAlbedo("pine_leaves_albedo_01.png"));
-  expect_true("fence-paths yaml is dummy set",
-              meshSourceLooksLikeDummyPathSet(
-                  "assets/Meshes/se-world/SL-fence-paths-m1p0.mesh.yaml"));
-  expect_true("clearing bushes is not dummy set",
-              !meshSourceLooksLikeDummyPathSet(
-                  "assets/Meshes/se-world/SL-clearing-bushes-m0p0.mesh.yaml"));
-  float dirt[3] = {0.0f, 0.0f, 0.0f};
-  dummyPathFallbackAlbedoRgb(dirt);
-  expect_true("dirt fallback red-brown",
-              dirt[0] > dirt[1] && dirt[1] > dirt[2] && dirt[2] > 0.1f);
-  expect_true("dummy snow 01 name",
-              materialNameIsDummySnowPatch("DUMMY-snow_patch_01"));
-  expect_true("dummy snow 02 name",
-              materialNameIsDummySnowPatch("DUMMY-snow_patch_02"));
-  expect_true("pine is not dummy snow",
-              !materialNameIsDummySnowPatch("pine_tree"));
-  expect_true("path is not dummy snow",
-              !materialNameIsDummySnowPatch("DUMMY-path-pond"));
-  expect_true("snow albedo file",
-              dummySnowPatchAlbedoFileName("DUMMY-snow_patch_01") != nullptr &&
-                  std::strcmp(dummySnowPatchAlbedoFileName("DUMMY-snow_patch_01"),
-                              "snow_gen_albedo-01.png") == 0);
-  expect_true("snow 02 uses same albedo file",
-              dummySnowPatchAlbedoFileName("DUMMY-snow_patch_02") != nullptr &&
-                  std::strcmp(dummySnowPatchAlbedoFileName("DUMMY-snow_patch_02"),
-                              "snow_gen_albedo-01.png") == 0);
-  expect_true("snow_gen uri is snow paper",
-              textureUriIsSnowPatchAlbedo(
-                  "resources/se-world/assets/textures/snow_gen_albedo-01.png"));
-  expect_true("pine albedo is not snow paper",
-              !textureUriIsSnowPatchAlbedo("pine_leaves_albedo_01.png"));
-  expect_true("path albedo is not snow paper",
-              !textureUriIsSnowPatchAlbedo(
-                  "resources/se-world/assets/lib/textures/path_7_albedo.png"));
-  expect_true("hub snow_patches yaml is dummy snow set",
-              meshSourceLooksLikeDummySnowPatchSet(
-                  "assets/Meshes/se-world/SL-hub-snow_patches-m26p0.mesh.yaml"));
-  expect_true("fence snow_patches yaml is dummy snow set",
-              meshSourceLooksLikeDummySnowPatchSet(
-                  "assets/Meshes/se-world/SL-fence-snow_patches-m20p0.mesh.yaml"));
-  expect_true("clearing snow yaml is dummy snow set",
-              meshSourceLooksLikeDummySnowPatchSet(
-                  "assets/Meshes/se-world/SL-clearing-snow-m1p0.mesh.yaml"));
-  expect_true("clearing snow gltf is dummy snow set",
-              meshSourceLooksLikeDummySnowPatchSet(
-                  "resources/se-world/assets/sets/clearing/SL-clearing-snow.gltf"));
-  expect_true("clearing bushes is not dummy snow set",
-              !meshSourceLooksLikeDummySnowPatchSet(
-                  "assets/Meshes/se-world/SL-clearing-bushes-m0p0.mesh.yaml"));
-  expect_true("snow_edge_plateau name",
-              materialNameIsSnowEdgePlateau("snow_edge_plateau"));
-  expect_true("dummy snow is not plateau snow",
-              !materialNameIsSnowEdgePlateau("DUMMY-snow_patch_01"));
-  expect_true("snow_wall_top name", materialNameIsWallSnow("snow_wall_top"));
-  expect_true("snow_edge_stone_wall name",
-              materialNameIsWallSnow("snow_edge_stone_wall"));
-  expect_true("plateau snow is not wall snow",
-              !materialNameIsWallSnow("snow_edge_plateau"));
-  expect_true("plateau albedo uri is paper snow",
-              textureUriIsPlateauSnowAlbedo(
-                  "resources/se-world/assets/lib/stone_plateau_albedo.png"));
-  expect_true("snow_gen is not plateau albedo",
-              !textureUriIsPlateauSnowAlbedo(
-                  "resources/se-world/assets/textures/snow_gen_albedo-01.png"));
-  expect_true("wall snow edge albedo uri is paper",
-              textureUriIsWallSnowAlbedo(
-                  "resources/se-world/assets/textures/"
-                  "snow_edge_plateaus-albedo.png"));
-  expect_true("snow_gen is not wall-edge albedo",
-              !textureUriIsWallSnowAlbedo(
-                  "resources/se-world/assets/textures/snow_gen_albedo-01.png"));
-  expect_true("plateau albedo is not wall-edge albedo",
-              !textureUriIsWallSnowAlbedo(
-                  "resources/se-world/assets/lib/stone_plateau_albedo.png"));
-  expect_true("creek-bed uri is creek paper",
-              textureUriIsCreekPaperAlbedo(
-                  "resources/se-world/assets/lib/textures/creek-bed.png"));
-  expect_true("creek-snow_edge uri is creek paper",
-              textureUriIsCreekPaperAlbedo(
-                  "resources/se-world/assets/lib/textures/creek-snow_edge.png"));
-  expect_true("creek water albedo is not paper card",
-              !textureUriIsCreekPaperAlbedo(
-                  "resources/se-world/assets/textures/"
-                  "creek_water_surface-albedo.png"));
-  expect_true("creek water albedo is water film",
-              textureUriIsWaterSurfaceFilm(
-                  "resources/se-world/assets/textures/"
-                  "creek_water_surface-albedo.png"));
-  expect_true("ice squiggles albedo is water film",
-              textureUriIsWaterSurfaceFilm(
-                  "resources/se-world/assets/textures/"
-                  "ice_surface_squiggles-albedo.png"));
-  expect_true("creek-bed is not water film",
-              !textureUriIsWaterSurfaceFilm(
-                  "resources/se-world/assets/lib/textures/creek-bed.png"));
-  expect_true("path albedo is not creek paper",
-              !textureUriIsCreekPaperAlbedo(
-                  "resources/se-world/assets/lib/textures/path_7_albedo.png"));
-  expect_true("world-creek yaml is creek set",
-              meshSourceLooksLikeWorldCreek(
-                  "assets/Meshes/se-world/SL-world-creek-m3p0.mesh.yaml"));
-  expect_true("world-creek gltf is creek set",
-              meshSourceLooksLikeWorldCreek(
-                  "resources/se-world/assets/sets/world/SL-world-creek.gltf"));
-  expect_true("clearing snow is not creek set",
-              !meshSourceLooksLikeWorldCreek(
-                  "assets/Meshes/se-world/SL-clearing-snow-m1p0.mesh.yaml"));
-  float snow[3] = {0.0f, 0.0f, 0.0f};
-  dummySnowPatchFallbackAlbedoRgb(snow);
-  expect_true("snow fallback pale cool white",
-              snow[2] >= snow[1] && snow[1] > snow[0] && snow[0] > 0.8f);
+}
+
+void projectMaterialImportRulesEvaluation() {
+  using namespace Blunder;
+  const eastl::string yaml = R"(
+rehydrate_empty_albedo_mesh_tokens:
+  - "decal_set"
+  - "water_set"
+
+material_rules:
+  - match_material_exact: "DUMMY-decal-dirt"
+    albedo_texture: "resources/Models/decal_dirt_albedo.png"
+    fallback_albedo_rgb: [0.55, 0.38, 0.28]
+    alpha_mode: mask
+    alpha_cutoff: 0.5
+    paper_card: true
+  - match_material_prefix: "DUMMY-overlay"
+    albedo_texture: "resources/Models/overlay_albedo.png"
+    fallback_albedo_rgb: [0.8277, 0.9355, 1.0]
+    texture_albedo_rgb: [0.8277, 0.9355, 1.0]
+    alpha_mode: mask
+    alpha_cutoff: 0.5
+    paper_card: true
+  - match_material_exact: "edge_trim"
+    double_sided: true
+    paper_card: true
+  - match_albedo_contains: "decal_dirt_albedo"
+    paper_card: true
+  - match_albedo_contains: "trim_albedo"
+    double_sided: true
+    paper_card: true
+  - match_albedo_contains: "opaque_film"
+    water_film: true
+    promote_water_to_opaque: true
+  - match_albedo_contains: "blend_film"
+    water_film: true
+    roughness_only_exempt: true
+  - match_mr_contains: "blend_film"
+    roughness_only_exempt: true
+)";
+  ProjectMaterialImportRules rules;
+  expect_true("rules yaml loads", rules.loadFromYamlText(yaml));
+  expect_true("rehydrate matches decal_set",
+              rules.shouldRehydrateEmptyAlbedo(
+                  "assets/Meshes/decal_set-m0p0.mesh.yaml"));
+  expect_true("rehydrate matches water_set",
+              rules.shouldRehydrateEmptyAlbedo(
+                  "resources/Models/water_set.gltf"));
+  expect_true("rehydrate skips generic prop",
+              !rules.shouldRehydrateEmptyAlbedo(
+                  "assets/Meshes/crate.mesh.yaml"));
+
+  const MaterialImportRuleEval decal =
+      rules.evaluate("DUMMY-decal-dirt", nullptr, nullptr);
+  expect_true("decal fallback texture",
+              decal.fallback_albedo_texture ==
+                  "resources/Models/decal_dirt_albedo.png");
+  expect_true("decal paper_card", decal.paper_card);
+  expect_true("decal mask mode",
+              decal.has_alpha_mode && decal.alpha_mode == cgltf_alpha_mode_mask);
+  expect_true("decal fallback rgb",
+              decal.has_fallback_albedo_rgb &&
+                  decal.fallback_albedo_rgb.x > decal.fallback_albedo_rgb.y);
+
+  const MaterialImportRuleEval overlay =
+      rules.evaluate("DUMMY-overlay_01", nullptr, nullptr);
+  expect_true("overlay prefix texture",
+              overlay.fallback_albedo_texture ==
+                  "resources/Models/overlay_albedo.png");
+  expect_true("overlay texture rgb",
+              overlay.has_texture_albedo_rgb &&
+                  overlay.texture_albedo_rgb.z >= overlay.texture_albedo_rgb.y);
+
+  const MaterialImportRuleEval trim =
+      rules.evaluate("other", "resources/Models/trim_albedo.png", nullptr);
+  expect_true("trim double sided", trim.has_double_sided && trim.double_sided);
+  expect_true("trim paper card", trim.paper_card);
+
+  const MaterialImportRuleEval opaque_film =
+      rules.evaluate("ice", "resources/Models/opaque_film.png", nullptr);
+  expect_true("opaque film flagged",
+              opaque_film.water_film && opaque_film.promote_water_to_opaque);
+
+  const MaterialImportRuleEval blend_film = rules.evaluate(
+      "water", "resources/Models/blend_film.png",
+      "resources/Models/blend_film-roughness.png");
+  expect_true("blend film flagged",
+              blend_film.water_film && !blend_film.promote_water_to_opaque);
+  expect_true("blend film roughness exempt", blend_film.roughness_only_exempt);
+
+  const MaterialImportRuleEval none =
+      rules.evaluate("pine_tree", "pine_leaves_albedo_01.png", nullptr);
+  expect_true("unmatched material stays default",
+              !none.paper_card && !none.water_film &&
+                  none.fallback_albedo_texture.empty());
 }
 
 void maskPromotion() {
@@ -453,33 +420,64 @@ void importRoughnessAtlasWithoutExtras() {
   fs::remove_all(project);
 }
 
-void writeDummyPathProject(const fs::path& project, const std::string& gltf,
-                           bool write_albedo) {
-  writeTextFile(project / "Resources" / "se-world" / "assets" / "sets" /
-                    "fence" / "SL-fence-paths.gltf",
-                gltf);
+void writeRuleTestRules(const fs::path& project) {
+  writeTextFile(project / "material_import_rules.yaml",
+                "rehydrate_empty_albedo_mesh_tokens:\n"
+                "  - \"decal_set\"\n"
+                "material_rules:\n"
+                "  - match_material_exact: \"DUMMY-decal-dirt\"\n"
+                "    albedo_texture: \"resources/Models/decal_dirt.png\"\n"
+                "    fallback_albedo_rgb: [0.55, 0.38, 0.28]\n"
+                "    alpha_mode: mask\n"
+                "    alpha_cutoff: 0.5\n"
+                "    paper_card: true\n"
+                "  - match_material_prefix: \"DUMMY-overlay\"\n"
+                "    albedo_texture: \"resources/Models/overlay.png\"\n"
+                "    fallback_albedo_rgb: [0.8277, 0.9355, 1.0]\n"
+                "    texture_albedo_rgb: [0.8277, 0.9355, 1.0]\n"
+                "    alpha_mode: mask\n"
+                "    alpha_cutoff: 0.5\n"
+                "    paper_card: true\n"
+                "  - match_material_exact: \"edge_trim\"\n"
+                "    double_sided: true\n"
+                "    paper_card: true\n"
+                "  - match_albedo_contains: \"wall_trim_albedo\"\n"
+                "    double_sided: true\n"
+                "    paper_card: true\n"
+                "  - match_albedo_contains: \"opaque_film\"\n"
+                "    water_film: true\n"
+                "    promote_water_to_opaque: true\n"
+                "  - match_albedo_contains: \"blend_film\"\n"
+                "    water_film: true\n"
+                "    roughness_only_exempt: true\n"
+                "  - match_mr_contains: \"blend_film\"\n"
+                "    roughness_only_exempt: true\n");
+}
+
+void writeDummyDecalProject(const fs::path& project, const std::string& gltf,
+                            bool write_albedo) {
+  writeRuleTestRules(project);
+  writeTextFile(project / "Resources" / "Models" / "decal_set.gltf", gltf);
   if (write_albedo) {
-    writeBytes(project / "Resources" / "se-world" / "assets" / "lib" /
-                   "textures" / "path_7_albedo.png",
+    writeBytes(project / "Resources" / "Models" / "decal_dirt.png",
                kMinimalPng, sizeof(kMinimalPng));
   }
-  writeTextFile(project / "Assets" / "Meshes" / "se-world" /
-                    "SL-fence-paths-m0p0.mesh.yaml",
+  writeTextFile(project / "Assets" / "Meshes" / "decal_set-m0p0.mesh.yaml",
                 "type: Mesh\n"
                 "guid: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee91\n"
-                "source: resources/se-world/assets/sets/fence/SL-fence-paths.gltf\n"
+                "source: resources/Models/decal_set.gltf\n"
                 "import:\n  materials: true\n  animations: false\n"
                 "  scale: 1\n");
 }
 
-std::string makeDummyPathGltf() {
+std::string makeDummyDecalGltf(const char* material_name) {
   return std::string(R"({
   "asset": { "version": "2.0" },
   "scene": 0,
   "scenes": [{ "nodes": [0] }],
   "nodes": [{ "mesh": 0 }],
   "meshes": [{
-    "name": "GEO-paths-pond",
+    "name": "GEO-decal",
     "primitives": [{
       "attributes": { "POSITION": 1 },
       "indices": 0,
@@ -487,64 +485,63 @@ std::string makeDummyPathGltf() {
     }]
   }],
   "materials": [{
-    "name": "DUMMY-path-pond",
+    "name": ")") + material_name + R"(",
     "doubleSided": true,
-    "extras": { "asset_id": "9a9b2737a030d116" },
     "pbrMetallicRoughness": {
       "baseColorFactor": [0.8, 0.8, 0.8, 1],
       "metallicFactor": 0,
       "roughnessFactor": 0.4
     }
   }],
-  )") + kTriangleAccessors + "\n}\n";
+  )" + kTriangleAccessors + "\n}\n";
 }
 
-void importDummyPathBindsAlbedo() {
+void importRuleBindsFallbackAlbedo() {
   using namespace Blunder;
   ensureLogger();
-  const fs::path project = makeTempProject("dummypath");
-  writeDummyPathProject(project, makeDummyPathGltf(), true);
+  const fs::path project = makeTempProject("rule_decal");
+  writeDummyDecalProject(project, makeDummyDecalGltf("DUMMY-decal-dirt"), true);
   const eastl::shared_ptr<MeshAsset> mesh = loadMeshFromProject(
-      project, "assets/Meshes/se-world/SL-fence-paths-m0p0.mesh.yaml");
-  expect_true("dummy path mesh loads", mesh != nullptr);
+      project, "assets/Meshes/decal_set-m0p0.mesh.yaml");
+  expect_true("rule decal mesh loads", mesh != nullptr);
   const MaterialAsset* material =
       mesh != nullptr ? mesh->getMaterialAsset().get() : nullptr;
-  expect_true("dummy path has material", material != nullptr);
+  expect_true("rule decal has material", material != nullptr);
   if (material != nullptr) {
-    expect_true("dummy path binds Godot albedo",
+    expect_true("rule decal binds fallback albedo",
                 material->hasBaseColorTexture());
-    expect_true("dummy path paper card", material->isPaperCard());
-    expect_true("dummy path MASK cutout",
+    expect_true("rule decal paper card", material->isPaperCard());
+    expect_true("rule decal MASK cutout",
                 material->getAlphaMode() == cgltf_alpha_mode_mask);
-    expect_true("dummy path white factor over texture",
+    expect_true("rule decal white factor over texture",
                 std::fabs(material->getBaseColorFactor().x - 1.0f) < 1e-4f &&
                     std::fabs(material->getBaseColorFactor().y - 1.0f) < 1e-4f &&
                     std::fabs(material->getBaseColorFactor().z - 1.0f) < 1e-4f);
-    expect_true("dummy path dielectric",
+    expect_true("rule decal dielectric",
                 material->getMetallicFactor() < 0.01f);
     const eastl::shared_ptr<Texture2DAsset>& albedo =
         material->getBaseColorTextureAsset();
     expect_true(
-        "dummy path albedo uri",
+        "rule decal albedo uri",
         albedo &&
-            albedo->getVirtualPath().find("path_7_albedo.png") !=
+            albedo->getVirtualPath().find("decal_dirt.png") !=
                 eastl::string::npos);
   }
   g_runtime_global_context.m_logger_system.reset();
   fs::remove_all(project);
 }
 
-void importDummyPathFallbackDirtFactor() {
+void importRuleFallbackRgbWhenTextureMissing() {
   using namespace Blunder;
   ensureLogger();
-  const fs::path project = makeTempProject("dummypath_factor");
-  writeDummyPathProject(project, makeDummyPathGltf(), false);
+  const fs::path project = makeTempProject("rule_decal_factor");
+  writeDummyDecalProject(project, makeDummyDecalGltf("DUMMY-decal-dirt"), false);
   const eastl::shared_ptr<MeshAsset> mesh = loadMeshFromProject(
-      project, "assets/Meshes/se-world/SL-fence-paths-m0p0.mesh.yaml");
-  expect_true("fallback dummy path mesh loads", mesh != nullptr);
+      project, "assets/Meshes/decal_set-m0p0.mesh.yaml");
+  expect_true("fallback rule mesh loads", mesh != nullptr);
   const MaterialAsset* material =
       mesh != nullptr ? mesh->getMaterialAsset().get() : nullptr;
-  expect_true("fallback dummy path material", material != nullptr);
+  expect_true("fallback rule material", material != nullptr);
   if (material != nullptr) {
     expect_true("fallback has no albedo file",
                 !material->hasBaseColorTexture());
@@ -558,33 +555,53 @@ void importDummyPathFallbackDirtFactor() {
   fs::remove_all(project);
 }
 
-void writeDummySnowProject(const fs::path& project, const std::string& gltf,
-                           bool write_albedo) {
-  writeTextFile(project / "Resources" / "se-world" / "assets" / "sets" /
-                    "hub" / "SL-hub-snow_patches.gltf",
-                gltf);
-  if (write_albedo) {
-    writeBytes(project / "Resources" / "se-world" / "assets" / "textures" /
-                   "snow_gen_albedo-01.png",
-               kMinimalPng, sizeof(kMinimalPng));
-  }
-  writeTextFile(project / "Assets" / "Meshes" / "se-world" /
-                    "SL-hub-snow_patches-m0p0.mesh.yaml",
+void importRulePrefixAppliesTextureTint() {
+  using namespace Blunder;
+  ensureLogger();
+  const fs::path project = makeTempProject("rule_overlay");
+  writeRuleTestRules(project);
+  writeTextFile(project / "Resources" / "Models" / "overlay_set.gltf",
+                makeDummyDecalGltf("DUMMY-overlay_01"));
+  writeBytes(project / "Resources" / "Models" / "overlay.png",
+             kMinimalPng, sizeof(kMinimalPng));
+  writeTextFile(project / "Assets" / "Meshes" / "overlay_set.mesh.yaml",
                 "type: Mesh\n"
                 "guid: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee92\n"
-                "source: resources/se-world/assets/sets/hub/SL-hub-snow_patches.gltf\n"
+                "source: resources/Models/overlay_set.gltf\n"
                 "import:\n  materials: true\n  animations: false\n"
                 "  scale: 1\n");
+  const eastl::shared_ptr<MeshAsset> mesh =
+      loadMeshFromProject(project, "assets/Meshes/overlay_set.mesh.yaml");
+  expect_true("rule overlay mesh loads", mesh != nullptr);
+  const MaterialAsset* material =
+      mesh != nullptr ? mesh->getMaterialAsset().get() : nullptr;
+  expect_true("rule overlay has material", material != nullptr);
+  if (material != nullptr) {
+    expect_true("rule overlay binds albedo", material->hasBaseColorTexture());
+    expect_true("rule overlay paper card", material->isPaperCard());
+    expect_true("rule overlay MASK cutout",
+                material->getAlphaMode() == cgltf_alpha_mode_mask);
+    const glm::vec4& factor = material->getBaseColorFactor();
+    expect_true("rule overlay texture albedo RGB",
+                std::fabs(factor.x - 0.8277f) < 1e-3f &&
+                    std::fabs(factor.y - 0.9355f) < 1e-3f &&
+                    std::fabs(factor.z - 1.0f) < 1e-3f);
+  }
+  g_runtime_global_context.m_logger_system.reset();
+  fs::remove_all(project);
 }
 
-std::string makeDummySnowGltf() {
-  return std::string(R"({
+void importRuleWaterFilmOverridesPaperExtras() {
+  using namespace Blunder;
+  ensureLogger();
+  const fs::path project = makeTempProject("rule_water_film");
+  writeRuleTestRules(project);
+  const std::string gltf = std::string(R"({
   "asset": { "version": "2.0" },
   "scene": 0,
   "scenes": [{ "nodes": [0] }],
   "nodes": [{ "mesh": 0 }],
   "meshes": [{
-    "name": "GEO-snow_patch",
     "primitives": [{
       "attributes": { "POSITION": 1 },
       "indices": 0,
@@ -592,160 +609,64 @@ std::string makeDummySnowGltf() {
     }]
   }],
   "materials": [{
-    "name": "DUMMY-snow_patch_01",
+    "name": "water_surface",
+    "alphaMode": "BLEND",
     "doubleSided": true,
-    "extras": { "asset_id": "45903d90dac8635e" },
+    "extras": {
+      "material_info": {
+        "paper_color": [1.0, 1.0, 1.0]
+      }
+    },
     "pbrMetallicRoughness": {
-      "baseColorFactor": [0.8, 0.8, 0.8, 1],
-      "metallicFactor": 0,
-      "roughnessFactor": 0.4
+      "baseColorFactor": [1, 1, 1, 0.35],
+      "metallicFactor": 1.0,
+      "baseColorTexture": { "index": 0 },
+      "metallicRoughnessTexture": { "index": 1 }
     }
   }],
+  "textures": [{ "source": 0 }, { "source": 1 }],
+  "images": [{ "uri": "blend_film.png" }, { "uri": "blend_film-roughness.png" }],
   )") + kTriangleAccessors + "\n}\n";
-}
-
-void importDummySnowBindsAlbedo() {
-  using namespace Blunder;
-  ensureLogger();
-  const fs::path project = makeTempProject("dummysnow");
-  writeDummySnowProject(project, makeDummySnowGltf(), true);
-  const eastl::shared_ptr<MeshAsset> mesh = loadMeshFromProject(
-      project, "assets/Meshes/se-world/SL-hub-snow_patches-m0p0.mesh.yaml");
-  expect_true("dummy snow mesh loads", mesh != nullptr);
-  const MaterialAsset* material =
-      mesh != nullptr ? mesh->getMaterialAsset().get() : nullptr;
-  expect_true("dummy snow has material", material != nullptr);
-  if (material != nullptr) {
-    expect_true("dummy snow binds Godot albedo",
-                material->hasBaseColorTexture());
-    expect_true("dummy snow paper card", material->isPaperCard());
-    expect_true("dummy snow MASK cutout",
-                material->getAlphaMode() == cgltf_alpha_mode_mask);
-    const glm::vec4& factor = material->getBaseColorFactor();
-    expect_true("dummy snow albedo_color over texture",
-                std::fabs(factor.x - 0.92f) < 1e-4f &&
-                    std::fabs(factor.y - 0.971f) < 1e-4f &&
-                    std::fabs(factor.z - 1.0f) < 1e-4f);
-    expect_true("dummy snow dielectric",
-                material->getMetallicFactor() < 0.01f);
-    const eastl::shared_ptr<Texture2DAsset>& albedo =
-        material->getBaseColorTextureAsset();
-    expect_true(
-        "dummy snow albedo uri",
-        albedo &&
-            albedo->getVirtualPath().find("snow_gen_albedo-01.png") !=
-                eastl::string::npos);
-  }
-  g_runtime_global_context.m_logger_system.reset();
-  fs::remove_all(project);
-}
-
-void importDummySnowFallbackSnowFactor() {
-  using namespace Blunder;
-  ensureLogger();
-  const fs::path project = makeTempProject("dummysnow_factor");
-  writeDummySnowProject(project, makeDummySnowGltf(), false);
-  const eastl::shared_ptr<MeshAsset> mesh = loadMeshFromProject(
-      project, "assets/Meshes/se-world/SL-hub-snow_patches-m0p0.mesh.yaml");
-  expect_true("fallback dummy snow mesh loads", mesh != nullptr);
-  const MaterialAsset* material =
-      mesh != nullptr ? mesh->getMaterialAsset().get() : nullptr;
-  expect_true("fallback dummy snow material", material != nullptr);
-  if (material != nullptr) {
-    expect_true("fallback has no albedo file",
-                !material->hasBaseColorTexture());
-    expect_true("fallback snow paper card", material->isPaperCard());
-    const glm::vec4& factor = material->getBaseColorFactor();
-    expect_true("fallback snow not dummy gray",
-                factor.z >= factor.y && factor.y > factor.x && factor.x > 0.8f);
-    expect_true("fallback snow not black", factor.x > 0.8f);
-  }
-  g_runtime_global_context.m_logger_system.reset();
-  fs::remove_all(project);
-}
-
-void writeClearingSnowProject(const fs::path& project, const std::string& gltf,
-                              bool write_albedo) {
-  writeTextFile(project / "Resources" / "se-world" / "assets" / "sets" /
-                    "clearing" / "SL-clearing-snow.gltf",
-                gltf);
-  if (write_albedo) {
-    writeBytes(project / "Resources" / "se-world" / "assets" / "textures" /
-                   "snow_gen_albedo-01.png",
-               kMinimalPng, sizeof(kMinimalPng));
-  }
-  writeTextFile(project / "Assets" / "Meshes" / "se-world" /
-                    "SL-clearing-snow-m1p0.mesh.yaml",
+  writeTextFile(project / "Resources" / "Models" / "water_film.gltf", gltf);
+  writeBytes(project / "Resources" / "Models" / "blend_film.png",
+             kMinimalPng, sizeof(kMinimalPng));
+  writeBytes(project / "Resources" / "Models" / "blend_film-roughness.png",
+             kMinimalPng, sizeof(kMinimalPng));
+  writeTextFile(project / "Assets" / "Meshes" / "water_film.mesh.yaml",
                 "type: Mesh\n"
-                "guid: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee93\n"
-                "source: resources/se-world/assets/sets/clearing/"
-                "SL-clearing-snow.gltf\n"
+                "guid: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee96\n"
+                "source: resources/Models/water_film.gltf\n"
                 "import:\n  materials: true\n  animations: false\n"
                 "  scale: 1\n");
-}
-
-void importClearingSnowBindsAlbedo() {
-  using namespace Blunder;
-  ensureLogger();
-  const fs::path project = makeTempProject("clearingsnow");
-  writeClearingSnowProject(project, makeDummySnowGltf(), true);
-  const eastl::shared_ptr<MeshAsset> mesh = loadMeshFromProject(
-      project, "assets/Meshes/se-world/SL-clearing-snow-m1p0.mesh.yaml");
-  expect_true("clearing snow mesh loads", mesh != nullptr);
+  const eastl::shared_ptr<MeshAsset> mesh =
+      loadMeshFromProject(project, "assets/Meshes/water_film.mesh.yaml");
+  expect_true("water film mesh loads", mesh != nullptr);
   const MaterialAsset* material =
       mesh != nullptr ? mesh->getMaterialAsset().get() : nullptr;
-  expect_true("clearing snow has material", material != nullptr);
+  expect_true("water film material exists", material != nullptr);
   if (material != nullptr) {
-    expect_true("clearing snow binds Godot albedo",
-                material->hasBaseColorTexture());
-    expect_true("clearing snow paper card", material->isPaperCard());
-    expect_true("clearing snow MASK cutout",
-                material->getAlphaMode() == cgltf_alpha_mode_mask);
-    const glm::vec4& factor = material->getBaseColorFactor();
-    expect_true("clearing snow albedo_color over texture",
-                std::fabs(factor.x - 0.92f) < 1e-4f &&
-                    std::fabs(factor.y - 0.971f) < 1e-4f &&
-                    std::fabs(factor.z - 1.0f) < 1e-4f);
-    const eastl::shared_ptr<Texture2DAsset>& albedo =
-        material->getBaseColorTextureAsset();
-    expect_true(
-        "clearing snow albedo uri",
-        albedo &&
-            albedo->getVirtualPath().find("snow_gen_albedo-01.png") !=
-                eastl::string::npos);
+    expect_true("water film flagged", material->isWaterFilm());
+    expect_true("water film clears paper_card", !material->isPaperCard());
+    expect_true("water film stays BLEND",
+                material->getAlphaMode() == cgltf_alpha_mode_blend);
+    expect_true("water film dielectric",
+                material->getMetallicFactor() < 0.01f);
   }
   g_runtime_global_context.m_logger_system.reset();
   fs::remove_all(project);
 }
 
-void writePlateauSnowProject(const fs::path& project, const std::string& gltf,
-                             bool write_albedo) {
-  writeTextFile(project / "Resources" / "se-world" / "assets" / "lib" /
-                    "stone_plateaus" / "LI-stone_plateau_001.gltf",
-                gltf);
-  if (write_albedo) {
-    writeBytes(project / "Resources" / "se-world" / "assets" / "lib" /
-                   "stone_plateau_albedo.png",
-               kMinimalPng, sizeof(kMinimalPng));
-  }
-  writeTextFile(project / "Assets" / "Meshes" / "se-world" /
-                    "LI-stone_plateau_001-m1p0.mesh.yaml",
-                "type: Mesh\n"
-                "guid: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee94\n"
-                "source: resources/se-world/assets/lib/stone_plateaus/"
-                "LI-stone_plateau_001.gltf\n"
-                "import:\n  materials: true\n  animations: false\n"
-                "  scale: 1\n  meshIndex: 0\n  primitiveIndex: 0\n");
-}
-
-std::string makePlateauSnowGltf() {
-  return std::string(R"({
+void importRuleDoubleSidedPaperTrim() {
+  using namespace Blunder;
+  ensureLogger();
+  const fs::path project = makeTempProject("rule_trim");
+  writeRuleTestRules(project);
+  const std::string gltf = std::string(R"({
   "asset": { "version": "2.0" },
   "scene": 0,
   "scenes": [{ "nodes": [0] }],
   "nodes": [{ "mesh": 0 }],
   "meshes": [{
-    "name": "GEO-stone_plateau_snow_001",
     "primitives": [{
       "attributes": { "POSITION": 1 },
       "indices": 0,
@@ -753,14 +674,8 @@ std::string makePlateauSnowGltf() {
     }]
   }],
   "materials": [{
-    "name": "snow_edge_plateau",
+    "name": "trim_mat",
     "alphaMode": "BLEND",
-    "extras": {
-      "material_info": {
-        "metallic": 0.0,
-        "paper_color": [1.0, 1.0, 1.0]
-      }
-    },
     "pbrMetallicRoughness": {
       "baseColorFactor": [1, 1, 1, 1],
       "metallicFactor": 0,
@@ -768,134 +683,28 @@ std::string makePlateauSnowGltf() {
     }
   }],
   "textures": [{ "source": 0 }],
-  "images": [{ "uri": "../stone_plateau_albedo.png" }],
+  "images": [{ "uri": "wall_trim_albedo.png" }],
   )") + kTriangleAccessors + "\n}\n";
-}
-
-void importPlateauSnowMarksPaper() {
-  using namespace Blunder;
-  ensureLogger();
-  const fs::path project = makeTempProject("plateausnow");
-  writePlateauSnowProject(project, makePlateauSnowGltf(), true);
-  const eastl::shared_ptr<MeshAsset> mesh = loadMeshFromProject(
-      project, "assets/Meshes/se-world/LI-stone_plateau_001-m1p0.mesh.yaml");
-  expect_true("plateau snow mesh loads", mesh != nullptr);
-  const MaterialAsset* material =
-      mesh != nullptr ? mesh->getMaterialAsset().get() : nullptr;
-  expect_true("plateau snow has material", material != nullptr);
-  if (material != nullptr) {
-    expect_true("plateau snow binds albedo", material->hasBaseColorTexture());
-    expect_true("plateau snow paper card", material->isPaperCard());
-    expect_true("plateau snow two-sided", material->isDoubleSided());
-    expect_true("plateau snow MASK cutout",
-                material->getAlphaMode() == cgltf_alpha_mode_mask);
-    expect_true("plateau snow dielectric",
-                material->getMetallicFactor() < 0.01f);
-    const eastl::shared_ptr<Texture2DAsset>& albedo =
-        material->getBaseColorTextureAsset();
-    expect_true(
-        "plateau snow albedo uri",
-        albedo &&
-            albedo->getVirtualPath().find("stone_plateau_albedo.png") !=
-                eastl::string::npos);
-  }
-  g_runtime_global_context.m_logger_system.reset();
-  fs::remove_all(project);
-}
-
-void writeWallSnowProject(const fs::path& project, const std::string& gltf,
-                          bool write_albedo) {
-  writeTextFile(project / "Resources" / "se-world" / "assets" / "lib" /
-                    "stone_walls" / "stone_walls" / "LI-stone_wall_004.gltf",
-                gltf);
-  if (write_albedo) {
-    writeBytes(project / "Resources" / "se-world" / "assets" / "textures" /
-                   "snow_edge_plateaus-albedo.png",
-               kMinimalPng, sizeof(kMinimalPng));
-  }
-  writeTextFile(project / "Assets" / "Meshes" / "se-world" /
-                    "LI-stone_wall_004-m1p1.mesh.yaml",
+  writeTextFile(project / "Resources" / "Models" / "trim.gltf", gltf);
+  writeBytes(project / "Resources" / "Models" / "wall_trim_albedo.png",
+             kMinimalPng, sizeof(kMinimalPng));
+  writeTextFile(project / "Assets" / "Meshes" / "trim.mesh.yaml",
                 "type: Mesh\n"
-                "guid: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee95\n"
-                "source: resources/se-world/assets/lib/stone_walls/stone_walls/"
-                "LI-stone_wall_004.gltf\n"
+                "guid: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeee97\n"
+                "source: resources/Models/trim.gltf\n"
                 "import:\n  materials: true\n  animations: false\n"
-                "  scale: 1\n  meshIndex: 1\n  primitiveIndex: 1\n");
-}
-
-std::string makeWallSnowGltf() {
-  return std::string(R"({
-  "asset": { "version": "2.0" },
-  "scene": 0,
-  "scenes": [{ "nodes": [0] }],
-  "nodes": [{ "mesh": 1 }],
-  "meshes": [
-    {
-      "name": "GEO-stone_wall_004",
-      "primitives": [{
-        "attributes": { "POSITION": 1 },
-        "indices": 0
-      }]
-    },
-    {
-      "name": "GEO-stone_wall_snow_004",
-      "primitives": [
-        {
-          "attributes": { "POSITION": 1 },
-          "indices": 0
-        },
-        {
-          "attributes": { "POSITION": 1 },
-          "indices": 0,
-          "material": 0
-        }
-      ]
-    }
-  ],
-  "materials": [{
-    "name": "snow_edge_stone_wall",
-    "alphaMode": "BLEND",
-    "extras": {
-      "material_info": {
-        "metallic": 0.0,
-        "paper_color": [1.0, 1.0, 1.0]
-      }
-    },
-    "pbrMetallicRoughness": {
-      "baseColorFactor": [1, 1, 1, 1],
-      "metallicFactor": 0,
-      "baseColorTexture": { "index": 0 }
-    }
-  }],
-  "textures": [{ "source": 0 }],
-  "images": [{ "uri": "../../../textures/snow_edge_plateaus-albedo.png" }],
-  )") + kTriangleAccessors + "\n}\n";
-}
-
-void importWallSnowMarksPaper() {
-  using namespace Blunder;
-  ensureLogger();
-  const fs::path project = makeTempProject("wallsnow");
-  writeWallSnowProject(project, makeWallSnowGltf(), true);
-  const eastl::shared_ptr<MeshAsset> mesh = loadMeshFromProject(
-      project, "assets/Meshes/se-world/LI-stone_wall_004-m1p1.mesh.yaml");
-  expect_true("wall snow mesh loads", mesh != nullptr);
+                "  scale: 1\n");
+  const eastl::shared_ptr<MeshAsset> mesh =
+      loadMeshFromProject(project, "assets/Meshes/trim.mesh.yaml");
+  expect_true("trim mesh loads", mesh != nullptr);
   const MaterialAsset* material =
       mesh != nullptr ? mesh->getMaterialAsset().get() : nullptr;
-  expect_true("wall snow has material", material != nullptr);
+  expect_true("trim has material", material != nullptr);
   if (material != nullptr) {
-    expect_true("wall snow binds albedo", material->hasBaseColorTexture());
-    expect_true("wall snow paper card", material->isPaperCard());
-    expect_true("wall snow two-sided", material->isDoubleSided());
-    expect_true("wall snow MASK cutout",
+    expect_true("trim paper card", material->isPaperCard());
+    expect_true("trim double-sided", material->isDoubleSided());
+    expect_true("trim MASK cutout",
                 material->getAlphaMode() == cgltf_alpha_mode_mask);
-    expect_true("wall snow dielectric", material->getMetallicFactor() < 0.01f);
-    const eastl::shared_ptr<Texture2DAsset>& albedo =
-        material->getBaseColorTextureAsset();
-    expect_true(
-        "wall snow albedo uri",
-        albedo && albedo->getVirtualPath().find("snow_edge_plateaus-albedo.png") !=
-                      eastl::string::npos);
   }
   g_runtime_global_context.m_logger_system.reset();
   fs::remove_all(project);
@@ -988,18 +797,17 @@ int main() {
   parserIgnoresMetallicFactorKey();
   parserHonorsMaterialInfoAlbedoColorAndPartialMetallic();
   resolvePolicy();
+  projectMaterialImportRulesEvaluation();
   maskPromotion();
   importExtrasMetallicZero();
   importRoughnessAtlasWithoutExtras();
   importExplicitMetallicFactorZero();
   importNoPbrAppliesExtrasAlbedoColorLinear();
-  importDummyPathBindsAlbedo();
-  importDummyPathFallbackDirtFactor();
-  importDummySnowBindsAlbedo();
-  importDummySnowFallbackSnowFactor();
-  importClearingSnowBindsAlbedo();
-  importPlateauSnowMarksPaper();
-  importWallSnowMarksPaper();
+  importRuleBindsFallbackAlbedo();
+  importRuleFallbackRgbWhenTextureMissing();
+  importRulePrefixAppliesTextureTint();
+  importRuleWaterFilmOverridesPaperExtras();
+  importRuleDoubleSidedPaperTrim();
   if (g_failures != 0) {
     std::fprintf(stderr, "%d gltf_material_extras_test failure(s)\n", g_failures);
     return 1;

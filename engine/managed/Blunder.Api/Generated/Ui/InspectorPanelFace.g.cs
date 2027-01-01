@@ -128,7 +128,7 @@ public sealed class InspectorPanelFace
         public const int FollowFarFov = 98;
         public const int FollowLookHeight = 99;
         public const int FollowZoomThreshold = 100;
-        public const int FollowMaxLeash = 101;
+        public const int FollowMaxTether = 101;
         public const int FollowCloseShare = 102;
         public const int FollowFarShare = 103;
         public const int FollowPanLimit = 104;
@@ -138,21 +138,21 @@ public sealed class InspectorPanelFace
         public const int FollowPrimaryGroup = 108;
         public const int FollowSecondaryGroup = 109;
         public const int CameraFollowExpanded = 110;
-        public const int HasLeash = 111;
-        public const int LeashEnabled = 112;
-        public const int LeashPrimaryGroup = 113;
-        public const int LeashHandlerGroup = 114;
-        public const int LeashPivotGroup = 115;
-        public const int LeashSecuredAnchor = 116;
-        public const int LeashMaxLength = 117;
-        public const int LeashLockingThreshold = 118;
-        public const int LeashRibbonWidth = 119;
-        public const int LeashColorR = 120;
-        public const int LeashColorG = 121;
-        public const int LeashColorB = 122;
-        public const int LeashFixedHeight = 123;
-        public const int LeashStartSecured = 124;
-        public const int LeashExpanded = 125;
+        public const int HasTether = 111;
+        public const int TetherEnabled = 112;
+        public const int TetherPrimaryGroup = 113;
+        public const int TetherHandlerGroup = 114;
+        public const int TetherPivotGroup = 115;
+        public const int TetherSecuredAnchor = 116;
+        public const int TetherMaxLength = 117;
+        public const int TetherLockingThreshold = 118;
+        public const int TetherRibbonWidth = 119;
+        public const int TetherColorR = 120;
+        public const int TetherColorG = 121;
+        public const int TetherColorB = 122;
+        public const int TetherFixedHeight = 123;
+        public const int TetherStartSecured = 124;
+        public const int TetherExpanded = 125;
         public const int HasLight = 126;
         public const int LightType = 127;
         public const int LightCompColorR = 128;
@@ -330,7 +330,7 @@ public sealed class InspectorPanelFace
         Fields.FollowFarFov => true,
         Fields.FollowLookHeight => true,
         Fields.FollowZoomThreshold => true,
-        Fields.FollowMaxLeash => true,
+        Fields.FollowMaxTether => true,
         Fields.FollowCloseShare => true,
         Fields.FollowFarShare => true,
         Fields.FollowPanLimit => true,
@@ -340,20 +340,20 @@ public sealed class InspectorPanelFace
         Fields.FollowPrimaryGroup => true,
         Fields.FollowSecondaryGroup => true,
         Fields.CameraFollowExpanded => true,
-        Fields.LeashEnabled => true,
-        Fields.LeashPrimaryGroup => true,
-        Fields.LeashHandlerGroup => true,
-        Fields.LeashPivotGroup => true,
-        Fields.LeashSecuredAnchor => true,
-        Fields.LeashMaxLength => true,
-        Fields.LeashLockingThreshold => true,
-        Fields.LeashRibbonWidth => true,
-        Fields.LeashColorR => true,
-        Fields.LeashColorG => true,
-        Fields.LeashColorB => true,
-        Fields.LeashFixedHeight => true,
-        Fields.LeashStartSecured => true,
-        Fields.LeashExpanded => true,
+        Fields.TetherEnabled => true,
+        Fields.TetherPrimaryGroup => true,
+        Fields.TetherHandlerGroup => true,
+        Fields.TetherPivotGroup => true,
+        Fields.TetherSecuredAnchor => true,
+        Fields.TetherMaxLength => true,
+        Fields.TetherLockingThreshold => true,
+        Fields.TetherRibbonWidth => true,
+        Fields.TetherColorR => true,
+        Fields.TetherColorG => true,
+        Fields.TetherColorB => true,
+        Fields.TetherFixedHeight => true,
+        Fields.TetherStartSecured => true,
+        Fields.TetherExpanded => true,
         Fields.LightType => true,
         Fields.LightCompColorR => true,
         Fields.LightCompColorG => true,
@@ -544,7 +544,7 @@ public sealed class InspectorPanelFace
     private float _followFarFov = 38.0f;
     private float _followLookHeight = 0.55f;
     private float _followZoomThreshold = 2.0f;
-    private float _followMaxLeash = 6.0f;
+    private float _followMaxTether = 6.0f;
     private float _followCloseShare = 0.4f;
     private float _followFarShare = 1.2f;
     private float _followPanLimit = 2.0f;
@@ -554,21 +554,21 @@ public sealed class InspectorPanelFace
     private string _followPrimaryGroup = "";
     private string _followSecondaryGroup = "";
     private bool _cameraFollowExpanded = true;
-    private bool _hasLeash = false;
-    private bool _leashEnabled = true;
-    private string _leashPrimaryGroup = "";
-    private string _leashHandlerGroup = "";
-    private string _leashPivotGroup = "";
-    private string _leashSecuredAnchor = "";
-    private float _leashMaxLength = 6.0f;
-    private float _leashLockingThreshold = 4.5f;
-    private float _leashRibbonWidth = 0.03f;
-    private float _leashColorR = 1.0f;
-    private float _leashColorG = 0.341333f;
-    private float _leashColorB = 0.24f;
-    private float _leashFixedHeight = 0.35f;
-    private bool _leashStartSecured = false;
-    private bool _leashExpanded = true;
+    private bool _hasTether = false;
+    private bool _tetherEnabled = true;
+    private string _tetherPrimaryGroup = "";
+    private string _tetherHandlerGroup = "";
+    private string _tetherPivotGroup = "";
+    private string _tetherSecuredAnchor = "";
+    private float _tetherMaxLength = 6.0f;
+    private float _tetherLockingThreshold = 4.5f;
+    private float _tetherRibbonWidth = 0.03f;
+    private float _tetherColorR = 1.0f;
+    private float _tetherColorG = 0.341333f;
+    private float _tetherColorB = 0.24f;
+    private float _tetherFixedHeight = 0.35f;
+    private bool _tetherStartSecured = false;
+    private bool _tetherExpanded = true;
     private bool _hasLight = false;
     private int _lightType = 0;
     private float _lightCompColorR = 1.0f;
@@ -1898,13 +1898,13 @@ public sealed class InspectorPanelFace
         }
     }
 
-    public float FollowMaxLeash
+    public float FollowMaxTether
     {
-        get => _followMaxLeash;
+        get => _followMaxTether;
         set
         {
-            if (_followMaxLeash == value || (float.IsNaN(_followMaxLeash) && float.IsNaN(value))) return;
-            _followMaxLeash = value;
+            if (_followMaxTether == value || (float.IsNaN(_followMaxTether) && float.IsNaN(value))) return;
+            _followMaxTether = value;
             _blunderDirtyFlags[101] = true;
             _blunderAnyDirty = true;
         }
@@ -2020,185 +2020,185 @@ public sealed class InspectorPanelFace
         }
     }
 
-    public bool HasLeash
+    public bool HasTether
     {
-        get => _hasLeash;
+        get => _hasTether;
         set
         {
-            if (_hasLeash == value) return;
-            _hasLeash = value;
+            if (_hasTether == value) return;
+            _hasTether = value;
             _blunderDirtyFlags[111] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public bool LeashEnabled
+    public bool TetherEnabled
     {
-        get => _leashEnabled;
+        get => _tetherEnabled;
         set
         {
-            if (_leashEnabled == value) return;
-            _leashEnabled = value;
+            if (_tetherEnabled == value) return;
+            _tetherEnabled = value;
             _blunderDirtyFlags[112] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public string LeashPrimaryGroup
+    public string TetherPrimaryGroup
     {
-        get => _leashPrimaryGroup;
+        get => _tetherPrimaryGroup;
         set
         {
             value ??= string.Empty;
-            if (string.Equals(_leashPrimaryGroup, value, System.StringComparison.Ordinal)) return;
-            _leashPrimaryGroup = value;
+            if (string.Equals(_tetherPrimaryGroup, value, System.StringComparison.Ordinal)) return;
+            _tetherPrimaryGroup = value;
             _blunderDirtyFlags[113] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public string LeashHandlerGroup
+    public string TetherHandlerGroup
     {
-        get => _leashHandlerGroup;
+        get => _tetherHandlerGroup;
         set
         {
             value ??= string.Empty;
-            if (string.Equals(_leashHandlerGroup, value, System.StringComparison.Ordinal)) return;
-            _leashHandlerGroup = value;
+            if (string.Equals(_tetherHandlerGroup, value, System.StringComparison.Ordinal)) return;
+            _tetherHandlerGroup = value;
             _blunderDirtyFlags[114] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public string LeashPivotGroup
+    public string TetherPivotGroup
     {
-        get => _leashPivotGroup;
+        get => _tetherPivotGroup;
         set
         {
             value ??= string.Empty;
-            if (string.Equals(_leashPivotGroup, value, System.StringComparison.Ordinal)) return;
-            _leashPivotGroup = value;
+            if (string.Equals(_tetherPivotGroup, value, System.StringComparison.Ordinal)) return;
+            _tetherPivotGroup = value;
             _blunderDirtyFlags[115] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public string LeashSecuredAnchor
+    public string TetherSecuredAnchor
     {
-        get => _leashSecuredAnchor;
+        get => _tetherSecuredAnchor;
         set
         {
             value ??= string.Empty;
-            if (string.Equals(_leashSecuredAnchor, value, System.StringComparison.Ordinal)) return;
-            _leashSecuredAnchor = value;
+            if (string.Equals(_tetherSecuredAnchor, value, System.StringComparison.Ordinal)) return;
+            _tetherSecuredAnchor = value;
             _blunderDirtyFlags[116] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float LeashMaxLength
+    public float TetherMaxLength
     {
-        get => _leashMaxLength;
+        get => _tetherMaxLength;
         set
         {
-            if (_leashMaxLength == value || (float.IsNaN(_leashMaxLength) && float.IsNaN(value))) return;
-            _leashMaxLength = value;
+            if (_tetherMaxLength == value || (float.IsNaN(_tetherMaxLength) && float.IsNaN(value))) return;
+            _tetherMaxLength = value;
             _blunderDirtyFlags[117] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float LeashLockingThreshold
+    public float TetherLockingThreshold
     {
-        get => _leashLockingThreshold;
+        get => _tetherLockingThreshold;
         set
         {
-            if (_leashLockingThreshold == value || (float.IsNaN(_leashLockingThreshold) && float.IsNaN(value))) return;
-            _leashLockingThreshold = value;
+            if (_tetherLockingThreshold == value || (float.IsNaN(_tetherLockingThreshold) && float.IsNaN(value))) return;
+            _tetherLockingThreshold = value;
             _blunderDirtyFlags[118] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float LeashRibbonWidth
+    public float TetherRibbonWidth
     {
-        get => _leashRibbonWidth;
+        get => _tetherRibbonWidth;
         set
         {
-            if (_leashRibbonWidth == value || (float.IsNaN(_leashRibbonWidth) && float.IsNaN(value))) return;
-            _leashRibbonWidth = value;
+            if (_tetherRibbonWidth == value || (float.IsNaN(_tetherRibbonWidth) && float.IsNaN(value))) return;
+            _tetherRibbonWidth = value;
             _blunderDirtyFlags[119] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float LeashColorR
+    public float TetherColorR
     {
-        get => _leashColorR;
+        get => _tetherColorR;
         set
         {
-            if (_leashColorR == value || (float.IsNaN(_leashColorR) && float.IsNaN(value))) return;
-            _leashColorR = value;
+            if (_tetherColorR == value || (float.IsNaN(_tetherColorR) && float.IsNaN(value))) return;
+            _tetherColorR = value;
             _blunderDirtyFlags[120] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float LeashColorG
+    public float TetherColorG
     {
-        get => _leashColorG;
+        get => _tetherColorG;
         set
         {
-            if (_leashColorG == value || (float.IsNaN(_leashColorG) && float.IsNaN(value))) return;
-            _leashColorG = value;
+            if (_tetherColorG == value || (float.IsNaN(_tetherColorG) && float.IsNaN(value))) return;
+            _tetherColorG = value;
             _blunderDirtyFlags[121] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float LeashColorB
+    public float TetherColorB
     {
-        get => _leashColorB;
+        get => _tetherColorB;
         set
         {
-            if (_leashColorB == value || (float.IsNaN(_leashColorB) && float.IsNaN(value))) return;
-            _leashColorB = value;
+            if (_tetherColorB == value || (float.IsNaN(_tetherColorB) && float.IsNaN(value))) return;
+            _tetherColorB = value;
             _blunderDirtyFlags[122] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public float LeashFixedHeight
+    public float TetherFixedHeight
     {
-        get => _leashFixedHeight;
+        get => _tetherFixedHeight;
         set
         {
-            if (_leashFixedHeight == value || (float.IsNaN(_leashFixedHeight) && float.IsNaN(value))) return;
-            _leashFixedHeight = value;
+            if (_tetherFixedHeight == value || (float.IsNaN(_tetherFixedHeight) && float.IsNaN(value))) return;
+            _tetherFixedHeight = value;
             _blunderDirtyFlags[123] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public bool LeashStartSecured
+    public bool TetherStartSecured
     {
-        get => _leashStartSecured;
+        get => _tetherStartSecured;
         set
         {
-            if (_leashStartSecured == value) return;
-            _leashStartSecured = value;
+            if (_tetherStartSecured == value) return;
+            _tetherStartSecured = value;
             _blunderDirtyFlags[124] = true;
             _blunderAnyDirty = true;
         }
     }
 
-    public bool LeashExpanded
+    public bool TetherExpanded
     {
-        get => _leashExpanded;
+        get => _tetherExpanded;
         set
         {
-            if (_leashExpanded == value) return;
-            _leashExpanded = value;
+            if (_tetherExpanded == value) return;
+            _tetherExpanded = value;
             _blunderDirtyFlags[125] = true;
             _blunderAnyDirty = true;
         }
@@ -4081,7 +4081,7 @@ public sealed class InspectorPanelFace
         }
         if (_blunderDirtyFlags[101])
         {
-            transport.SetFloat(101, _followMaxLeash);
+            transport.SetFloat(101, _followMaxTether);
             _blunderDirtyFlags[101] = false;
             pushed = true;
         }
@@ -4141,91 +4141,91 @@ public sealed class InspectorPanelFace
         }
         if (_blunderDirtyFlags[111])
         {
-            transport.SetBool(111, _hasLeash);
+            transport.SetBool(111, _hasTether);
             _blunderDirtyFlags[111] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[112])
         {
-            transport.SetBool(112, _leashEnabled);
+            transport.SetBool(112, _tetherEnabled);
             _blunderDirtyFlags[112] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[113])
         {
-            transport.SetString(113, _leashPrimaryGroup);
+            transport.SetString(113, _tetherPrimaryGroup);
             _blunderDirtyFlags[113] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[114])
         {
-            transport.SetString(114, _leashHandlerGroup);
+            transport.SetString(114, _tetherHandlerGroup);
             _blunderDirtyFlags[114] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[115])
         {
-            transport.SetString(115, _leashPivotGroup);
+            transport.SetString(115, _tetherPivotGroup);
             _blunderDirtyFlags[115] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[116])
         {
-            transport.SetString(116, _leashSecuredAnchor);
+            transport.SetString(116, _tetherSecuredAnchor);
             _blunderDirtyFlags[116] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[117])
         {
-            transport.SetFloat(117, _leashMaxLength);
+            transport.SetFloat(117, _tetherMaxLength);
             _blunderDirtyFlags[117] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[118])
         {
-            transport.SetFloat(118, _leashLockingThreshold);
+            transport.SetFloat(118, _tetherLockingThreshold);
             _blunderDirtyFlags[118] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[119])
         {
-            transport.SetFloat(119, _leashRibbonWidth);
+            transport.SetFloat(119, _tetherRibbonWidth);
             _blunderDirtyFlags[119] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[120])
         {
-            transport.SetFloat(120, _leashColorR);
+            transport.SetFloat(120, _tetherColorR);
             _blunderDirtyFlags[120] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[121])
         {
-            transport.SetFloat(121, _leashColorG);
+            transport.SetFloat(121, _tetherColorG);
             _blunderDirtyFlags[121] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[122])
         {
-            transport.SetFloat(122, _leashColorB);
+            transport.SetFloat(122, _tetherColorB);
             _blunderDirtyFlags[122] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[123])
         {
-            transport.SetFloat(123, _leashFixedHeight);
+            transport.SetFloat(123, _tetherFixedHeight);
             _blunderDirtyFlags[123] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[124])
         {
-            transport.SetBool(124, _leashStartSecured);
+            transport.SetBool(124, _tetherStartSecured);
             _blunderDirtyFlags[124] = false;
             pushed = true;
         }
         if (_blunderDirtyFlags[125])
         {
-            transport.SetBool(125, _leashExpanded);
+            transport.SetBool(125, _tetherExpanded);
             _blunderDirtyFlags[125] = false;
             pushed = true;
         }
@@ -5189,9 +5189,9 @@ public sealed class InspectorPanelFace
             _followZoomThreshold = v100;
             changed = true;
         }
-        if (source.TryGetFloat(101, out float v101) && !(_followMaxLeash == v101 || (float.IsNaN(_followMaxLeash) && float.IsNaN(v101))))
+        if (source.TryGetFloat(101, out float v101) && !(_followMaxTether == v101 || (float.IsNaN(_followMaxTether) && float.IsNaN(v101))))
         {
-            _followMaxLeash = v101;
+            _followMaxTether = v101;
             changed = true;
         }
         if (source.TryGetFloat(102, out float v102) && !(_followCloseShare == v102 || (float.IsNaN(_followCloseShare) && float.IsNaN(v102))))
@@ -5239,74 +5239,74 @@ public sealed class InspectorPanelFace
             _cameraFollowExpanded = v110;
             changed = true;
         }
-        if (source.TryGetBool(112, out bool v112) && _leashEnabled != v112)
+        if (source.TryGetBool(112, out bool v112) && _tetherEnabled != v112)
         {
-            _leashEnabled = v112;
+            _tetherEnabled = v112;
             changed = true;
         }
-        if (source.TryGetString(113, out string v113) && !string.Equals(_leashPrimaryGroup, v113 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(113, out string v113) && !string.Equals(_tetherPrimaryGroup, v113 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _leashPrimaryGroup = v113 ?? string.Empty;
+            _tetherPrimaryGroup = v113 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(114, out string v114) && !string.Equals(_leashHandlerGroup, v114 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(114, out string v114) && !string.Equals(_tetherHandlerGroup, v114 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _leashHandlerGroup = v114 ?? string.Empty;
+            _tetherHandlerGroup = v114 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(115, out string v115) && !string.Equals(_leashPivotGroup, v115 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(115, out string v115) && !string.Equals(_tetherPivotGroup, v115 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _leashPivotGroup = v115 ?? string.Empty;
+            _tetherPivotGroup = v115 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetString(116, out string v116) && !string.Equals(_leashSecuredAnchor, v116 ?? string.Empty, System.StringComparison.Ordinal))
+        if (source.TryGetString(116, out string v116) && !string.Equals(_tetherSecuredAnchor, v116 ?? string.Empty, System.StringComparison.Ordinal))
         {
-            _leashSecuredAnchor = v116 ?? string.Empty;
+            _tetherSecuredAnchor = v116 ?? string.Empty;
             changed = true;
         }
-        if (source.TryGetFloat(117, out float v117) && !(_leashMaxLength == v117 || (float.IsNaN(_leashMaxLength) && float.IsNaN(v117))))
+        if (source.TryGetFloat(117, out float v117) && !(_tetherMaxLength == v117 || (float.IsNaN(_tetherMaxLength) && float.IsNaN(v117))))
         {
-            _leashMaxLength = v117;
+            _tetherMaxLength = v117;
             changed = true;
         }
-        if (source.TryGetFloat(118, out float v118) && !(_leashLockingThreshold == v118 || (float.IsNaN(_leashLockingThreshold) && float.IsNaN(v118))))
+        if (source.TryGetFloat(118, out float v118) && !(_tetherLockingThreshold == v118 || (float.IsNaN(_tetherLockingThreshold) && float.IsNaN(v118))))
         {
-            _leashLockingThreshold = v118;
+            _tetherLockingThreshold = v118;
             changed = true;
         }
-        if (source.TryGetFloat(119, out float v119) && !(_leashRibbonWidth == v119 || (float.IsNaN(_leashRibbonWidth) && float.IsNaN(v119))))
+        if (source.TryGetFloat(119, out float v119) && !(_tetherRibbonWidth == v119 || (float.IsNaN(_tetherRibbonWidth) && float.IsNaN(v119))))
         {
-            _leashRibbonWidth = v119;
+            _tetherRibbonWidth = v119;
             changed = true;
         }
-        if (source.TryGetFloat(120, out float v120) && !(_leashColorR == v120 || (float.IsNaN(_leashColorR) && float.IsNaN(v120))))
+        if (source.TryGetFloat(120, out float v120) && !(_tetherColorR == v120 || (float.IsNaN(_tetherColorR) && float.IsNaN(v120))))
         {
-            _leashColorR = v120;
+            _tetherColorR = v120;
             changed = true;
         }
-        if (source.TryGetFloat(121, out float v121) && !(_leashColorG == v121 || (float.IsNaN(_leashColorG) && float.IsNaN(v121))))
+        if (source.TryGetFloat(121, out float v121) && !(_tetherColorG == v121 || (float.IsNaN(_tetherColorG) && float.IsNaN(v121))))
         {
-            _leashColorG = v121;
+            _tetherColorG = v121;
             changed = true;
         }
-        if (source.TryGetFloat(122, out float v122) && !(_leashColorB == v122 || (float.IsNaN(_leashColorB) && float.IsNaN(v122))))
+        if (source.TryGetFloat(122, out float v122) && !(_tetherColorB == v122 || (float.IsNaN(_tetherColorB) && float.IsNaN(v122))))
         {
-            _leashColorB = v122;
+            _tetherColorB = v122;
             changed = true;
         }
-        if (source.TryGetFloat(123, out float v123) && !(_leashFixedHeight == v123 || (float.IsNaN(_leashFixedHeight) && float.IsNaN(v123))))
+        if (source.TryGetFloat(123, out float v123) && !(_tetherFixedHeight == v123 || (float.IsNaN(_tetherFixedHeight) && float.IsNaN(v123))))
         {
-            _leashFixedHeight = v123;
+            _tetherFixedHeight = v123;
             changed = true;
         }
-        if (source.TryGetBool(124, out bool v124) && _leashStartSecured != v124)
+        if (source.TryGetBool(124, out bool v124) && _tetherStartSecured != v124)
         {
-            _leashStartSecured = v124;
+            _tetherStartSecured = v124;
             changed = true;
         }
-        if (source.TryGetBool(125, out bool v125) && _leashExpanded != v125)
+        if (source.TryGetBool(125, out bool v125) && _tetherExpanded != v125)
         {
-            _leashExpanded = v125;
+            _tetherExpanded = v125;
             changed = true;
         }
         if (source.TryGetInt(127, out int v127) && _lightType != v127)

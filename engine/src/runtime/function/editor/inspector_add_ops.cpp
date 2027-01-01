@@ -58,8 +58,8 @@ bool parseInspectorUniqueKind(const eastl::string& name,
     out_kind = InspectorUniqueKind::CameraFollow;
     return true;
   }
-  if (name == "Leash") {
-    out_kind = InspectorUniqueKind::Leash;
+  if (name == "Tether" || name == "Leash") {
+    out_kind = InspectorUniqueKind::Tether;
     return true;
   }
   if (name == "Light") {
@@ -168,13 +168,13 @@ InspectorUniqueAddResult applyInspectorUniqueAdd(
     return result;
   }
 
-  if (kind == InspectorUniqueKind::Leash) {
-    if (scene.getLeash(entity_id) != nullptr) {
+  if (kind == InspectorUniqueKind::Tether) {
+    if (scene.getTether(entity_id) != nullptr) {
       result.already_present = true;
       return result;
     }
-    scene.setLeash(entity_id, LeashComponent{});
-    result.created_leash = true;
+    scene.setTether(entity_id, TetherComponent{});
+    result.created_tether = true;
     return result;
   }
 
@@ -257,8 +257,8 @@ void undoInspectorUniqueAdd(SceneInstance& scene, EntityId entity_id,
   if (created.created_camera_follow) {
     scene.clearCameraFollow(entity_id);
   }
-  if (created.created_leash) {
-    scene.clearLeash(entity_id);
+  if (created.created_tether) {
+    scene.clearTether(entity_id);
   }
   if (created.created_light) {
     scene.clearLight(entity_id);
@@ -348,13 +348,13 @@ bool applyInspectorUniqueRemove(AssetManager* /*asset_manager*/, SceneInstance& 
     return true;
   }
 
-  if (kind == InspectorUniqueKind::Leash) {
-    const LeashComponent* leash = scene.getLeash(entity_id);
-    if (leash == nullptr) {
+  if (kind == InspectorUniqueKind::Tether) {
+    const TetherComponent* tether = scene.getTether(entity_id);
+    if (tether == nullptr) {
       return false;
     }
-    out_snapshot.leash = *leash;
-    scene.clearLeash(entity_id);
+    out_snapshot.tether = *tether;
+    scene.clearTether(entity_id);
     return true;
   }
 
@@ -424,8 +424,8 @@ void undoInspectorUniqueRemove(AssetManager* asset_manager, SceneInstance& scene
     scene.setCameraFollow(entity_id, snapshot.camera_follow);
     return;
   }
-  if (kind == InspectorUniqueKind::Leash) {
-    scene.setLeash(entity_id, snapshot.leash);
+  if (kind == InspectorUniqueKind::Tether) {
+    scene.setTether(entity_id, snapshot.tether);
     return;
   }
   if (kind == InspectorUniqueKind::Light) {

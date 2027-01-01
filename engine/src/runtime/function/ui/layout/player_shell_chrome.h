@@ -11,9 +11,9 @@ namespace Blunder {
 /// names, which buttons are enabled, and where that column sits, so a 960x640
 /// window still keeps every label inside the frame. Button enabled bits come
 /// from game C#. This is not a new component type.
-inline constexpr float kShellCoverSeconds = 8.0f;
-inline constexpr float kShellCreditSlideSeconds = 4.3f;
-inline constexpr const char* kShellSupportUrl = "https://studio.blender.org/";
+inline constexpr float kShellCoverSeconds = 0.0f;
+inline constexpr float kShellCreditSlideSeconds = 4.0f;
+inline constexpr const char* kShellSupportUrl = "";
 
 enum class ShellChromeScreen {
   cover,
@@ -24,12 +24,7 @@ enum class ShellChromeScreen {
   gameplay,
 };
 
-enum class ShellBubble {
-  none = 0,
-  branch = 1,
-  snowman = 2,
-  treat = 3,
-};
+inline constexpr int kShellBubbleNone = 0;
 
 /// Indices shared with the settings column. A hidden tab's slots stay empty.
 struct HudSettingsSlots {
@@ -62,7 +57,7 @@ struct HudSettingsSlots {
   static constexpr int resolution_button = 45;
   static constexpr int move_label = 46;
   static constexpr int pause_label = 47;
-  static constexpr int bark_label = 48;
+  static constexpr int action_label = 48;
   static constexpr int count = 49;
 };
 
@@ -80,6 +75,8 @@ struct ShellChromeState {
   float cover_age{0.0f};
   /// Negative means unset (uses kShellCoverSeconds).
   float cover_seconds{-1.0f};
+  /// Negative means unset (uses kShellCreditSlideSeconds).
+  float credit_slide_seconds{-1.0f};
   bool auto_save{true};
   const char* window_mode{"WINDOWED"};
   const char* shadow{"DEFAULT"};
@@ -89,7 +86,9 @@ struct ShellChromeState {
   bool mono{false};
   int resolution_x{1920};
   int resolution_y{1080};
-  ShellBubble bubble{ShellBubble::none};
+  int bubble_slot{kShellBubbleNone};
+  const std::vector<std::string>* bubble_labels{nullptr};
+  const char* action_label{nullptr};
 };
 
 struct ShellControl {
@@ -108,7 +107,7 @@ struct ShellChromeView {
   float cover_seconds{kShellCoverSeconds};
   bool wordmark_visible{false};
   bool wordmark_rising{false};
-  ShellBubble bubble{ShellBubble::none};
+  int bubble_slot{kShellBubbleNone};
   std::string bubble_name;
   bool subtitle_visible{false};
   bool cursor_visible{false};
@@ -125,7 +124,8 @@ struct ShellChromeView {
 BLUNDER_CORE_API std::vector<std::string> shellTitleLabels();
 BLUNDER_CORE_API std::vector<std::string> shellPauseLabels(bool can_save);
 BLUNDER_CORE_API std::vector<std::string> shellSettingsLabels(const ShellChromeState& state);
-BLUNDER_CORE_API const char* shellBubbleName(ShellBubble bubble);
+BLUNDER_CORE_API std::string shellBubbleLabel(
+    int slot, const std::vector<std::string>* configured_labels);
 /// Resolve a project-relative UI font file (or project-local fallback).
 /// Never probes hardcoded external machine paths.
 BLUNDER_CORE_API std::string resolveProjectUiFontPath(const std::string& project_root,

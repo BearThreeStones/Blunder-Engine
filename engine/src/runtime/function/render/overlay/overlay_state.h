@@ -38,7 +38,7 @@ struct OverlayState {
   // (Line3DComponent). Populated from the active deferred render path.
   uint64_t world_lut_view{0};
   uint64_t world_lut_sampler{0};
-  bool world_look_enabled{false};
+  bool environment_enabled{false};
   int world_tonemap_mode{0};
   float world_lut_strength{0.0f};
 

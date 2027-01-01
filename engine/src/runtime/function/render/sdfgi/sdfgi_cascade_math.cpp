@@ -118,7 +118,7 @@ bool entityOrAncestorInGroup(const SceneInstance& scene, EntityId id,
 bool entityOrAncestorIsDynamic(const SceneInstance& scene, EntityId id) {
   EntityId cursor = id;
   for (int depth = 0; depth < 32 && isValid(cursor); ++depth) {
-    // Leash motion lives in managed LeashSim, not a scene component.
+    // Tether motion lives in managed gameplay, not a scene component.
     if (scene.getCharacterController(cursor) != nullptr) {
       return true;
     }
@@ -300,7 +300,7 @@ SdfgiSliceDebugSettings sdfgiSliceDebugSettingsFromEnv() {
 
 SdfgiLightInjectInputs buildSdfgiLightInjectInputs(
     const SceneInstance* scene, const EnvironmentComponent* world_env,
-    bool world_look_enabled, const glm::vec3* fallback_sun_dir,
+    bool environment_enabled, const glm::vec3* fallback_sun_dir,
     const glm::vec3* fallback_sun_color) {
   SdfgiLightInjectInputs out{};
   out.sun_direction = glm::normalize(glm::vec3(-0.502215f, -0.479927f, 0.71934f));
@@ -330,7 +330,7 @@ SdfgiLightInjectInputs buildSdfgiLightInjectInputs(
     out.sun_enabled = true;
   }
 
-  if (world_look_enabled && world_env != nullptr && world_env->sky_enabled) {
+  if (environment_enabled && world_env != nullptr && world_env->sky_enabled) {
     out.sky_enabled = true;
     out.sky_top = glm::max(world_env->sky_top, glm::vec3(0.0f));
     out.sky_horizon = glm::max(world_env->sky_horizon, glm::vec3(0.0f));
@@ -350,10 +350,6 @@ bool pathLooksLikeSdfgiVegetation(const char* path_or_name) {
   }
   const eastl::string lower = toLowerSlash(path_or_name);
   static constexpr const char* k_vegetation_tokens[] = {
-      "shrubs_and_grass/",
-      "assets/lib/bushes/",
-      "/bushes/",
-      "bushlet",
       "foliage",
       "vegetation",
       "pine_leaves",
@@ -364,6 +360,7 @@ bool pathLooksLikeSdfgiVegetation(const char* path_or_name) {
       "leaf_",
       "grass",
       "shrub",
+      "bush",
       "reed",
       "fern",
       "hedge",
@@ -378,18 +375,10 @@ bool pathLooksLikeSdfgiVegetation(const char* path_or_name) {
 bool materialLooksLikeSdfgiPaperSheet(const MaterialAsset* material,
                                       const char* mesh_path) {
   if (mesh_path != nullptr && mesh_path[0] != '\0') {
-    if (meshSourceLooksLikeDummyPathSet(mesh_path) ||
-        meshSourceLooksLikeDummySnowPatchSet(mesh_path)) {
-      return true;
-    }
     const eastl::string lower_mesh = toLowerSlash(mesh_path);
     static constexpr const char* k_paper_mesh_tokens[] = {
         "paper_card",
         "paper_sheet",
-        "snow_patch",
-        "snow_patches",
-        "stone_plateau_snow",
-        "stone_wall_snow",
     };
     if (containsAny(lower_mesh, k_paper_mesh_tokens,
                     sizeof(k_paper_mesh_tokens) /
@@ -405,19 +394,6 @@ bool materialLooksLikeSdfgiPaperSheet(const MaterialAsset* material,
     return true;
   }
 
-  const char* mat_path = material->getVirtualPath().c_str();
-  if (materialNameIsDummyPath(mat_path) ||
-      materialNameIsDummySnowPatch(mat_path) ||
-      materialNameIsSnowEdgePlateau(mat_path) ||
-      materialNameIsWallSnow(mat_path)) {
-    return true;
-  }
-
-  const char* albedo_uri = nullptr;
-  if (const eastl::shared_ptr<Texture2DAsset>& tex =
-          material->getBaseColorTextureAsset()) {
-    albedo_uri = tex->getVirtualPath().c_str();
-  }
   const char* mr_uri = nullptr;
   if (const eastl::shared_ptr<Texture2DAsset>& tex =
           material->getMetallicRoughnessTextureAsset()) {
@@ -430,11 +406,6 @@ bool materialLooksLikeSdfgiPaperSheet(const MaterialAsset* material,
   }
 
   if (textureUriIsPaperGrain(normal_uri) ||
-      textureUriIsPathPaperAlbedo(albedo_uri) ||
-      textureUriIsSnowPatchAlbedo(albedo_uri) ||
-      textureUriIsPlateauSnowAlbedo(albedo_uri) ||
-      textureUriIsWallSnowAlbedo(albedo_uri) ||
-      textureUriIsCreekPaperAlbedo(albedo_uri) ||
       metallicRoughnessUriIsRoughnessOnly(mr_uri)) {
     return true;
   }
@@ -474,12 +445,8 @@ SdfgiMeshExclusionReason classifyMeshForSdfgi(
   }
 
   // Check water surface films before opaque/paper rules.
-  if (material != nullptr && material->getBaseColorTextureAsset()) {
-    const char* albedo_uri =
-        material->getBaseColorTextureAsset()->getVirtualPath().c_str();
-    if (textureUriIsWaterSurfaceFilm(albedo_uri)) {
-      return SdfgiMeshExclusionReason::WaterSurfaceFilm;
-    }
+  if (material != nullptr && material->isWaterFilm()) {
+    return SdfgiMeshExclusionReason::WaterSurfaceFilm;
   }
 
   // Static opaque only: exclude alpha-blend and alpha-mask (cutout cards).

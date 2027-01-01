@@ -2083,7 +2083,7 @@ void DeferredRenderPath::uploadFroxelUniforms(
 }
 
 void DeferredRenderPath::syncWorldLut(const ForwardFrameState& frame_state) {
-  if (!frame_state.world_look_enabled || m_vk_context == nullptr) {
+  if (!frame_state.environment_enabled || m_vk_context == nullptr) {
     return;
   }
   const EnvironmentComponent& env = frame_state.world_environment;
@@ -2121,7 +2121,7 @@ void DeferredRenderPath::uploadLightingUniforms(
   // cannot zero albedo (SE-world forest is ~175 m; courtyard far was 60).
   // Authored world look already has suns, sky, and SDFGI. Stacking
   // this floor on snow albedo lifts the whole frame, including shadows.
-  ubo.ambient_color = frame_state.world_look_enabled
+  ubo.ambient_color = frame_state.environment_enabled
                           ? glm::vec4(0.0f)
                           : glm::vec4(k_live_lighting_ambient_floor);
   ubo.background_color = viewportBackgroundColor();
@@ -2195,7 +2195,7 @@ void DeferredRenderPath::uploadLightingUniforms(
       frame_state.dof_near_distance);
   ubo.view_projection = frame_state.projection * frame_state.view;
   m_last_sdfgi_look_flag = 0.0f;
-  if (frame_state.world_look_enabled) {
+  if (frame_state.environment_enabled) {
     const EnvironmentComponent& env = frame_state.world_environment;
     if (!m_frame_graph_managed) {
       syncWorldLut(frame_state);
@@ -3758,8 +3758,8 @@ void DeferredRenderPath::recordHdrLitRibbons(
   r_ubo.view_proj = frame_state.projection * frame_state.view;
   r_ubo.camera_pos =
       glm::vec4(frame_state.camera_position, static_cast<float>(count));
-  const bool world_look = frame_state.world_look_enabled;
-  if (world_look) {
+  const bool environment_enabled = frame_state.environment_enabled;
+  if (environment_enabled) {
     const EnvironmentComponent& env = frame_state.world_environment;
     r_ubo.sky_top_energy = glm::vec4(env.sky_top, env.sky_energy);
     r_ubo.sky_horizon_curve = glm::vec4(env.sky_horizon, env.sky_curve);
@@ -4352,8 +4352,8 @@ void DeferredRenderPath::recordHdrLitRibbonsStage(
   r_ubo.view_proj = frame_state.projection * frame_state.view;
   r_ubo.camera_pos =
       glm::vec4(frame_state.camera_position, static_cast<float>(count));
-  const bool world_look = frame_state.world_look_enabled;
-  if (world_look) {
+  const bool environment_enabled = frame_state.environment_enabled;
+  if (environment_enabled) {
     const EnvironmentComponent& env = frame_state.world_environment;
     r_ubo.sky_top_energy = glm::vec4(env.sky_top, env.sky_energy);
     r_ubo.sky_horizon_curve = glm::vec4(env.sky_horizon, env.sky_curve);

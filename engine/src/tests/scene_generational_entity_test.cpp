@@ -228,7 +228,7 @@ void test_all_components_and_bound_object_cleanup() {
                 scene.pendingMeshRendererCount(), 1u);
   scene.setCamera(victim, CameraComponent{});
   scene.setCameraFollow(victim, CameraFollowComponent{});
-  scene.setLeash(victim, LeashComponent{});
+  scene.setTether(victim, TetherComponent{});
   scene.setLight(victim, LightComponent{});
   scene.setFog(victim, FogComponent{});
   scene.setCollider(victim, ColliderComponent{});
@@ -263,7 +263,7 @@ void test_all_components_and_bound_object_cleanup() {
   expect_true("fresh has no Camera", scene.getCamera(fresh) == nullptr);
   expect_true("fresh has no CameraFollow",
               scene.getCameraFollow(fresh) == nullptr);
-  expect_true("fresh has no Leash", scene.getLeash(fresh) == nullptr);
+  expect_true("fresh has no Tether", scene.getTether(fresh) == nullptr);
   expect_true("fresh has no Light", scene.getLight(fresh) == nullptr);
   expect_true("fresh has no Fog", scene.getFog(fresh) == nullptr);
   expect_true("fresh has no Collider", scene.getCollider(fresh) == nullptr);

@@ -43,16 +43,13 @@ const char* kMono = "Mono";
 const char* kMouse = "Mouse Sensitivity";
 const char* kMove = "Move";
 const char* kPause = "Pause";
-const char* kBark = "Bark / Interact";
+const char* kDefaultAction = "Interact";
 const char* kReset = "Reset";
 const char* kBack = "Back";
 const char* kOn = "On";
 const char* kOff = "Off";
 const char* kLow = "LOW";
 const char* kDefault = "DEFAULT";
-const char* kBranch = "Branch";
-const char* kSnowman = "Snowman";
-const char* kTreat = "Treat";
 
 struct Frame {
   float x{0.0f};
@@ -194,7 +191,7 @@ std::vector<Frame> layoutSettings(float window_w, float window_h, int tab) {
   } else {
     add({{HudSettingsSlots::move_label, 240.0f, 36.0f}});
     add({{HudSettingsSlots::pause_label, 240.0f, 36.0f}});
-    add({{HudSettingsSlots::bark_label, 240.0f, 36.0f}});
+    add({{HudSettingsSlots::action_label, 240.0f, 36.0f}});
     add({{HudSettingsSlots::mouse_label, 190.0f, 36.0f},
          {HudSettingsSlots::mouse_minus, 36.0f, 36.0f},
          {HudSettingsSlots::mouse_value, 48.0f, 36.0f},
@@ -307,18 +304,16 @@ std::vector<std::string> shellPauseLabels(bool can_save) {
           kSettings, can_save ? kSaveAndQuit : kQuit};
 }
 
-const char* shellBubbleName(ShellBubble bubble) {
-  switch (bubble) {
-    case ShellBubble::branch:
-      return kBranch;
-    case ShellBubble::snowman:
-      return kSnowman;
-    case ShellBubble::treat:
-      return kTreat;
-    case ShellBubble::none:
-      break;
+std::string shellBubbleLabel(
+    int slot, const std::vector<std::string>* configured_labels) {
+  if (slot <= kShellBubbleNone || configured_labels == nullptr) {
+    return {};
   }
-  return "";
+  const std::size_t index = static_cast<std::size_t>(slot - 1);
+  if (index >= configured_labels->size()) {
+    return {};
+  }
+  return (*configured_labels)[index];
 }
 
 bool shellSettingAppliesNow(const char* key) {
@@ -369,7 +364,10 @@ std::vector<std::string> shellSettingsLabels(const ShellChromeState& state) {
   labels[HudSettingsSlots::resolution_button] = resolution;
   labels[HudSettingsSlots::move_label] = kMove;
   labels[HudSettingsSlots::pause_label] = kPause;
-  labels[HudSettingsSlots::bark_label] = kBark;
+  labels[HudSettingsSlots::action_label] =
+      (state.action_label != nullptr && state.action_label[0] != '\0')
+          ? state.action_label
+          : kDefaultAction;
   return labels;
 }
 
@@ -379,7 +377,9 @@ ShellChromeView presentShellChrome(const ShellChromeState& state, float window_w
   const float cover_secs =
       state.cover_seconds >= 0.0f ? state.cover_seconds : kShellCoverSeconds;
   view.cover_seconds = cover_secs;
-  view.credit_slide_seconds = kShellCreditSlideSeconds;
+  view.credit_slide_seconds = state.credit_slide_seconds >= 0.0f
+                                  ? state.credit_slide_seconds
+                                  : kShellCreditSlideSeconds;
   view.paper = true;
   view.credits_video = false;
   view.cover_visible =
@@ -390,8 +390,8 @@ ShellChromeView presentShellChrome(const ShellChromeState& state, float window_w
                           state.screen != ShellChromeScreen::title;
   view.wordmark_rising = view.wordmark_visible && state.wordmark_rising;
   const bool playing = state.screen == ShellChromeScreen::gameplay && !state.continue_mask;
-  view.bubble = playing ? state.bubble : ShellBubble::none;
-  view.bubble_name = shellBubbleName(view.bubble);
+  view.bubble_slot = playing ? state.bubble_slot : kShellBubbleNone;
+  view.bubble_name = shellBubbleLabel(view.bubble_slot, state.bubble_labels);
   view.subtitle_visible = state.subtitle && playing;
   view.cursor_visible = true;
   view.cursor_walk = state.walked && playing;

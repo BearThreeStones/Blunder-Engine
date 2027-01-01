@@ -27,47 +27,19 @@ public static class GameSettings
     public static string SettingsPath =>
         Path.Combine(SettingsDirectory ?? Persist.SaveDirectory, "settings.cfg");
 
-    [Obsolete("Use PlayShell.PeekRequests/AckRequest C-ABI shell events.")]
-    public static string PendingSettingsReloadPath =>
-        Path.Combine(SettingsDirectory ?? Persist.SaveDirectory, "pending_settings_reload");
-
     /// <summary>
-    /// Reloads <c>settings.cfg</c> when native <c>GameShell</c> raised
-    /// <see cref="PlayShell.ReqSettingsReload"/> (or, only in unregistered managed
-    /// tests, when the legacy <c>pending_settings_reload</c> marker exists).
+    /// Reloads <c>settings.cfg</c> when <c>GameShell</c> (native C-ABI v24) or
+    /// <see cref="PlayShell.RequestAction"/> raised <see cref="PlayShell.ReqSettingsReload"/>.
     /// </summary>
     public static bool SyncPendingReload()
     {
-        if ((PlayShell.PeekRequests() & PlayShell.ReqSettingsReload) != 0u)
-        {
-            Load();
-            PlayShell.AckRequest(PlayShell.ReqSettingsReload, true);
-            return true;
-        }
-
-        if (Native.IsRegistered)
-        {
-            return false;
-        }
-
-#pragma warning disable CS0618
-        string path = PendingSettingsReloadPath;
-#pragma warning restore CS0618
-        if (!File.Exists(path))
-        {
-            return false;
-        }
-
-        try
-        {
-            File.Delete(path);
-        }
-        catch (IOException)
+        if ((PlayShell.PeekRequests() & PlayShell.ReqSettingsReload) == 0u)
         {
             return false;
         }
 
         Load();
+        PlayShell.AckRequest(PlayShell.ReqSettingsReload, true);
         return true;
     }
 
@@ -348,20 +320,6 @@ public static class GameSettings
         }
 
         PushAudioVolumes();
-#pragma warning disable CS0618
-        string marker = PendingSettingsReloadPath;
-#pragma warning restore CS0618
-        if (File.Exists(marker))
-        {
-            try
-            {
-                File.Delete(marker);
-            }
-            catch (IOException)
-            {
-            }
-        }
-
         return true;
     }
 

@@ -463,15 +463,15 @@ float3 finalizeWorldDisplay(float3 linearColor)
     return saturate(display);
 }
 
-// Multi-tap screen-space GI color bleed + hemisphere sky + sun-lit snow bounce
-// approximating Godot SDFGI (`sdfgi_use_occlusion`, `sdfgi_bounce_feedback`).
+// Multi-tap screen-space GI color bleed + hemisphere sky + sun-lit ground bounce
+// approximating SDFGI indirect diffuse bounce.
 float3 computeSdfgiIndirect(int2 pixelXY, float3 worldPos, float3 normal,
                             float ao, uint depthWidth, uint depthHeight)
 {
     float bounceFeedback = max(ubo.skySun.w, 0.25);
     float skyWeight = saturate(normal.z * 0.5 + 0.5);
     // Cap high background sky multipliers at 3.0 so cool sky ambient stays
-    // balanced against direct suns without washing snow white.
+    // balanced against direct suns without washing bright surfaces white.
     float skyScale = min(ubo.skyTopEnergy.w, 3.0) / max(ubo.skyTopEnergy.w, 0.01);
     float3 skyIrradiance = proceduralSky(normal) * skyScale;
     float3 sunDir = activeSunDir();
@@ -479,10 +479,10 @@ float3 computeSdfgiIndirect(int2 pixelXY, float3 worldPos, float3 normal,
                         ? ubo.lights[0].colorFlags.rgb
                         : float3(1.0, 0.94, 0.85);
     float sunFacingBounce = saturate(dot(normal, -sunDir) * 0.5 + 0.5);
-    float3 snowGroundBounce = lerp(float3(0.58, 0.67, 0.82),
-                                   float3(0.86, 0.85, 0.88) * saturate(sunCol * 0.65 + 0.35),
-                                   sunFacingBounce) *
-                              max(ubo.skySun.z, 0.25);
+    float3 envGroundBounce = lerp(float3(0.58, 0.67, 0.82),
+                                  float3(0.86, 0.85, 0.88) * saturate(sunCol * 0.65 + 0.35),
+                                  sunFacingBounce) *
+                             max(ubo.skySun.z, 0.25);
 
     // Local screen-space color bleeding (cascade0 ~9.375m neighborhood bounce).
     int2 maxPx = int2(int(depthWidth) - 1, int(depthHeight) - 1);
@@ -522,10 +522,10 @@ float3 computeSdfgiIndirect(int2 pixelXY, float3 worldPos, float3 normal,
     }
     else
     {
-        localBounce = snowGroundBounce;
+        localBounce = envGroundBounce;
     }
 
-    float3 hemi = lerp(snowGroundBounce, skyIrradiance, skyWeight);
+    float3 hemi = lerp(envGroundBounce, skyIrradiance, skyWeight);
     float occlusion = lerp(1.0, ao, 0.85);
     return (hemi * 0.24 + localBounce * (0.14 * saturate(localWeight * 0.25)) * bounceFeedback) *
            occlusion * bounceFeedback;

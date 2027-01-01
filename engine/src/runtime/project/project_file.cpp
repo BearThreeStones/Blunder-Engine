@@ -127,6 +127,8 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
       read_string(theme, "font_file", out_info.ui_theme.font_file);
       read_string(theme, "font_family", out_info.ui_theme.font_family);
       read_float(theme, "cover_seconds", out_info.ui_theme.cover_seconds);
+      read_float(theme, "credit_slide_seconds",
+                 out_info.ui_theme.credit_slide_seconds);
       read_string(theme, "support_url", out_info.ui_theme.support_url);
       read_string(theme, "hud_slint_path", out_info.ui_theme.hud_slint_path);
       read_float(theme, "reference_width", out_info.ui_theme.reference_width);
@@ -206,6 +208,22 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
                   out_info.ui_theme.keycap_reset_texture);
       read_string(theme, "controls_diagram_texture",
                   out_info.ui_theme.controls_diagram_texture);
+      read_string(theme, "controls_action_label",
+                  out_info.ui_theme.controls_action_label);
+      read_string(theme, "controls_action_hint",
+                  out_info.ui_theme.controls_action_hint);
+      if (const YAML::Node bubbles = theme["bubble_labels"];
+          bubbles && bubbles.IsSequence()) {
+        for (const YAML::Node& item : bubbles) {
+          if (item && item.IsScalar()) {
+            try {
+              out_info.ui_theme.bubble_labels.push_back(
+                  item.as<std::string>().c_str());
+            } catch (const YAML::Exception&) {
+            }
+          }
+        }
+      }
       read_string(theme, "credits_video", out_info.ui_theme.credits_video);
     }
 
@@ -271,8 +289,12 @@ bool writeProjectInfo(const ProjectInfo& info) {
   const bool has_ui_theme = !info.ui_theme.font_file.empty() ||
                             !info.ui_theme.font_family.empty() ||
                             info.ui_theme.cover_seconds >= 0.0f ||
+                            info.ui_theme.credit_slide_seconds >= 0.0f ||
                             !info.ui_theme.support_url.empty() ||
-                            !info.ui_theme.hud_slint_path.empty();
+                            !info.ui_theme.hud_slint_path.empty() ||
+                            !info.ui_theme.controls_action_label.empty() ||
+                            !info.ui_theme.controls_action_hint.empty() ||
+                            !info.ui_theme.bubble_labels.empty();
   if (has_ui_theme) {
     emitter << YAML::Key << "ui_theme" << YAML::Value << YAML::BeginMap;
     if (!info.ui_theme.font_file.empty()) {
@@ -286,6 +308,10 @@ bool writeProjectInfo(const ProjectInfo& info) {
     if (info.ui_theme.cover_seconds >= 0.0f) {
       emitter << YAML::Key << "cover_seconds" << YAML::Value
               << info.ui_theme.cover_seconds;
+    }
+    if (info.ui_theme.credit_slide_seconds >= 0.0f) {
+      emitter << YAML::Key << "credit_slide_seconds" << YAML::Value
+              << info.ui_theme.credit_slide_seconds;
     }
     if (!info.ui_theme.support_url.empty()) {
       emitter << YAML::Key << "support_url" << YAML::Value
@@ -375,6 +401,18 @@ bool writeProjectInfo(const ProjectInfo& info) {
     emit_opt_str("keycap_reset_texture", info.ui_theme.keycap_reset_texture);
     emit_opt_str("controls_diagram_texture",
                  info.ui_theme.controls_diagram_texture);
+    emit_opt_str("controls_action_label",
+                 info.ui_theme.controls_action_label);
+    emit_opt_str("controls_action_hint",
+                 info.ui_theme.controls_action_hint);
+    if (!info.ui_theme.bubble_labels.empty()) {
+      emitter << YAML::Key << "bubble_labels" << YAML::Value << YAML::Flow
+              << YAML::BeginSeq;
+      for (const eastl::string& label : info.ui_theme.bubble_labels) {
+        emitter << label.c_str();
+      }
+      emitter << YAML::EndSeq;
+    }
     emit_opt_str("credits_video", info.ui_theme.credits_video);
     emitter << YAML::EndMap;
   }

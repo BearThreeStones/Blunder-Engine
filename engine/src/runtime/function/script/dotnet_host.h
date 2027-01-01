@@ -87,7 +87,7 @@ class BLUNDER_CORE_API DotNetHost {
     return m_loaded_game_dll;
   }
 
-  /// One project C# gameplay frame (camera, leash, walk). No-op when the host is down.
+  /// One project C# gameplay frame (camera, tether, walk). No-op when the host is down.
   bool tickGameplay(float delta_time, bool paused);
 
   void shutdown();

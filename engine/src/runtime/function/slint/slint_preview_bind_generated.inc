@@ -2868,6 +2868,7 @@ bool push_PlayerHudWindow(const ::BlunderPlayerHud::PlayerHudWindow& source,
   changed |= cache.setString(preview, "tr-window-windowed", source.get_tr_window_windowed());
   changed |= cache.setString(preview, "tr-window-borderless", source.get_tr_window_borderless());
   changed |= cache.setString(preview, "tr-window-fullscreen", source.get_tr_window_fullscreen());
+  changed |= cache.setString(preview, "tr-controls-action", source.get_tr_controls_action());
   changed |= cache.setString(preview, "settings-window-mode", source.get_settings_window_mode());
   changed |= cache.setNumber(preview, "settings-resolution-x", static_cast<double>(source.get_settings_resolution_x()));
   changed |= cache.setNumber(preview, "settings-resolution-y", static_cast<double>(source.get_settings_resolution_y()));

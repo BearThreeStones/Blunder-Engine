@@ -4,21 +4,24 @@ using System.Text;
 namespace Blunder;
 
 /// <summary>
-/// Godot SaveManager autoload. Walks registered savers and the <c>Persist</c> group.
-/// Auto-save runs every 5 seconds during Gameplay when <see cref="GameSettings.AutoSave"/>
-/// is enabled. Triggered via 1:1 <see cref="Message.Send"/> of
-/// the auto-save message, not a SignalBus.
+/// Generic persistence autoload. Walks registered savers and the
+/// <see cref="PersistGroup"/> group. Auto-save runs every 5 seconds when
+/// <see cref="GameSettings.AutoSave"/> is enabled and <see cref="CanSave"/> is true.
 /// </summary>
 public static class Persist
 {
     public const float AutoSaveInterval = 5f;
     public const string DefaultKey = "0";
 
+    public static string PersistGroup { get; set; } = "Persist";
     public static float SecondsUntilAutoSave => s_timer;
     public static int SaveCount => s_saveCount;
     public static int RegistrationCount => s_entries.Count;
     public static bool SequenceGateActive { get; set; }
     public static bool ActorInInteraction { get; set; }
+    public static Func<bool>? CanSavePredicate { get; set; }
+    public static Func<bool>? CanForceSavePredicate { get; set; }
+    public static event Action<string>? AfterLoad;
 
     static string? s_saveDirectoryOverride;
 
@@ -57,9 +60,9 @@ public static class Persist
 
     public static bool CanSave =>
         !BlockAutoSave &&
-        GameStatus.Current == GameState.Gameplay &&
         !SequenceGateActive &&
-        !ActorInInteraction;
+        !ActorInInteraction &&
+        (CanSavePredicate == null || CanSavePredicate());
 
     public static void Register(Func<string> save, Action<string> load)
     {
@@ -97,6 +100,10 @@ public static class Persist
         s_saveCount = 0;
         SequenceGateActive = false;
         ActorInInteraction = false;
+        CanSavePredicate = null;
+        CanForceSavePredicate = null;
+        AfterLoad = null;
+        PersistGroup = "Persist";
     }
 
     public static void ResetTimer() => s_timer = AutoSaveInterval;
@@ -108,7 +115,7 @@ public static class Persist
             return [];
         }
 
-        return ObjectHandle.FindObjectsInGroup(GameStatus.PersistGroup);
+        return ObjectHandle.FindObjectsInGroup(PersistGroup);
     }
 
     public static void Tick(float deltaTime)
@@ -141,33 +148,20 @@ public static class Persist
     public static string SavePath(string key = DefaultKey) =>
         Path.Combine(SaveDirectory, "savegame_" + key + ".save");
 
-    [Obsolete("Use PlayShell.PeekRequests/AckRequest C-ABI shell events.")]
-    public static string PendingContinuePath =>
-        Path.Combine(SaveDirectory, "pending_continue");
-
-    [Obsolete("Use PlayShell.PeekRequests/AckRequest C-ABI shell events.")]
-    public static string PendingManualSavePath =>
-        Path.Combine(SaveDirectory, "pending_manual_save");
-
-    [Obsolete("Use PlayShell.PeekRequests/AckRequest C-ABI shell events.")]
-    public static string PendingSettingsReloadPath =>
-        Path.Combine(SaveDirectory, "pending_settings_reload");
-
     public static bool SaveExists(string key = DefaultKey) => File.Exists(SavePath(key));
 
     /// <summary>
-    /// Consumes HUD Continue / Save / Settings requests raised by native <c>GameShell</c>
-    /// over C-ABI. Retains legacy disk marker fallback only when <c>!Native.IsRegistered</c>
-    /// for standalone managed tests.
+    /// Consumes HUD Continue / Save / Settings requests raised by <c>GameShell</c>
+    /// (native C-ABI v24) or <see cref="PlayShell.RequestAction"/> (in-memory offline tests).
     /// </summary>
     public static void ProcessShellMarkers(string key = DefaultKey)
     {
-        bool reloaded = GameSettings.SyncPendingReload();
+        _ = GameSettings.SyncPendingReload();
         uint reqs = PlayShell.PeekRequests();
         if ((reqs & PlayShell.ReqManualSave) != 0u)
         {
-            SaveGameForced(key);
-            PlayShell.AckRequest(PlayShell.ReqManualSave, true);
+            bool saved = TrySaveGameForced(key);
+            PlayShell.AckRequest(PlayShell.ReqManualSave, saved);
         }
 
         if ((reqs & PlayShell.ReqContinueLoad) != 0u)
@@ -175,57 +169,23 @@ public static class Persist
             bool loaded = LoadGame(key);
             if (loaded)
             {
-                WorldContent.PushGameStatusToNative();
+                AfterLoad?.Invoke(key);
             }
 
             PlayShell.AckRequest(PlayShell.ReqContinueLoad, loaded);
         }
-
-        if (Native.IsRegistered)
-        {
-            return;
-        }
-
-#pragma warning disable CS0618
-        if (!reloaded && TryDeleteMarker(PendingSettingsReloadPath))
-        {
-            GameSettings.Load();
-        }
-
-        if (TryDeleteMarker(PendingManualSavePath))
-        {
-            SaveGameForced(key);
-        }
-
-        if (File.Exists(PendingContinuePath) && ConsumePendingContinue(key))
-        {
-            WorldContent.PushGameStatusToNative();
-        }
-#pragma warning restore CS0618
     }
 
     public static bool ConsumePendingContinue(string key = DefaultKey)
     {
-        if ((PlayShell.PeekRequests() & PlayShell.ReqContinueLoad) != 0u)
-        {
-            bool loaded = LoadGame(key);
-            PlayShell.AckRequest(PlayShell.ReqContinueLoad, loaded);
-            return loaded;
-        }
-
-        if (Native.IsRegistered)
+        if ((PlayShell.PeekRequests() & PlayShell.ReqContinueLoad) == 0u)
         {
             return false;
         }
 
-#pragma warning disable CS0618
-        if (!TryDeleteMarker(PendingContinuePath))
-        {
-            return false;
-        }
-#pragma warning restore CS0618
-
-        return LoadGame(key);
+        bool loaded = LoadGame(key);
+        PlayShell.AckRequest(PlayShell.ReqContinueLoad, loaded);
+        return loaded;
     }
 
     public static void SaveGame(string key = DefaultKey)
@@ -241,19 +201,24 @@ public static class Persist
     /// <summary>HUD Save path: write rich save even when AutoSave is off / pause gates hold.</summary>
     public static void SaveGameForced(string key = DefaultKey)
     {
-        if (GameStatus.Current == GameState.Loading)
+        _ = TrySaveGameForced(key);
+    }
+
+    static bool TrySaveGameForced(string key)
+    {
+        if (CanForceSavePredicate != null && !CanForceSavePredicate())
         {
-            return;
+            return false;
         }
 
         WriteSaveFile(key);
+        return true;
     }
 
     static void WriteSaveFile(string key)
     {
         Directory.CreateDirectory(SaveDirectory);
         StringBuilder body = new();
-        body.AppendLine(FormatStatusLine());
 
         for (int i = 0; i < s_entries.Count; ++i)
         {
@@ -294,24 +259,6 @@ public static class Persist
         ++s_saveCount;
     }
 
-    static bool TryDeleteMarker(string path)
-    {
-        if (!File.Exists(path))
-        {
-            return false;
-        }
-
-        try
-        {
-            File.Delete(path);
-            return true;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-    }
-
     public static bool LoadGame(string key = DefaultKey)
     {
         string path = SavePath(key);
@@ -329,7 +276,6 @@ public static class Persist
                 continue;
             }
 
-            ParseStatusLine(line);
             ParsePersistEntityLine(line);
             for (int loader = 0; loader < s_entries.Count; ++loader)
             {
@@ -338,61 +284,6 @@ public static class Persist
         }
 
         return true;
-    }
-
-    static string FormatStatusLine()
-    {
-        Dictionary<string, object> state = GameStatus.SaveState();
-        bool gate = (bool)state["gate_opened"];
-        Dictionary<string, int> items = (Dictionary<string, int>)state["items_status"];
-        StringBuilder sb = new();
-        sb.Append("GameStatus gate_opened=");
-        sb.Append(gate ? '1' : '0');
-        foreach (InteractableId id in GameStatus.SnowmanItemIds)
-        {
-            string name = id.ToString();
-            int value = items.TryGetValue(name, out int v) ? v : (int)ItemState.None;
-            sb.Append(' ');
-            sb.Append(name);
-            sb.Append('=');
-            sb.Append(value.ToString(CultureInfo.InvariantCulture));
-        }
-
-        return sb.ToString();
-    }
-
-    static void ParseStatusLine(string line)
-    {
-        if (!line.StartsWith("GameStatus ", StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        bool gate = false;
-        Dictionary<string, int>? items = null;
-        string[] tokens = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        for (int i = 1; i < tokens.Length; ++i)
-        {
-            int eq = tokens[i].IndexOf('=');
-            if (eq <= 0 || eq >= tokens[i].Length - 1)
-            {
-                continue;
-            }
-
-            string key = tokens[i][..eq];
-            string raw = tokens[i][(eq + 1)..];
-            if (key == "gate_opened")
-            {
-                gate = raw == "1" || raw.Equals("true", StringComparison.OrdinalIgnoreCase);
-            }
-            else if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int itemValue))
-            {
-                items ??= new Dictionary<string, int>(StringComparer.Ordinal);
-                items[key] = itemValue;
-            }
-        }
-
-        GameStatus.LoadState(gate, items);
     }
 
     static void ParsePersistEntityLine(string line)

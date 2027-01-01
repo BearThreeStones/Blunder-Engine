@@ -1044,7 +1044,7 @@ void BlunderEngine::tickBehavioursAndAnimations(
 
 void BlunderEngine::tickWorldFollowLookAndAudio(
     float delta_time, InputPresentPhaseTrace& phases) {
-  // Player host ticks project C# gameplay (camera, leash, walk) after Behaviour TRS.
+  // Player host ticks project C# gameplay (camera, tether, walk) after Behaviour TRS.
   // Editor Play keeps fly.
   if (!g_runtime_global_context.m_scene_system) {
     return;
@@ -1064,10 +1064,10 @@ void BlunderEngine::tickWorldFollowLookAndAudio(
   phases.mark("followMs");
   tickSceneEnvironmentAndParticles(*follow_scene, delta_time,
                                    g_runtime_global_context.isPlayPaused());
-  phases.mark("januaryMs");
+  phases.mark("environmentMs");
   tickWorldContent(*follow_scene, delta_time,
                    g_runtime_global_context.isPlayPaused());
-  phases.mark("februaryMs");
+  phases.mark("worldContentMs");
   tickSceneAudioAmbience(follow_scene, delta_time,
                          g_runtime_global_context.isPlayPaused(), player_host);
   phases.mark("audioMs");

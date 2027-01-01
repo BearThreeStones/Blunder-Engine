@@ -2,6 +2,7 @@
 #include "runtime/project/editor_session_restore.h"
 
 #include <cgltf.h>
+#include <yaml-cpp/yaml.h>
 
 #include <cctype>
 #include <cstdint>
@@ -67,96 +68,117 @@ eastl::string genericSlash(eastl::string value) {
   return value;
 }
 
-bool shouldSkipSuite(const eastl::string& filepath) {
-  const eastl::string lower = toLowerCopy(genericSlash(filepath));
-  return lower.find("se-asset_ikea") != eastl::string::npos ||
-         lower.find("se-asset_zoo") != eastl::string::npos ||
-         lower.find("vertical_slice") != eastl::string::npos ||
-         lower.find("assets/char/") != eastl::string::npos;
+bool containsAnyLowerToken(const eastl::string& lower,
+                           const eastl::vector<eastl::string>& tokens) {
+  for (const eastl::string& token : tokens) {
+    if (token.empty()) {
+      continue;
+    }
+    const eastl::string lower_token = toLowerCopy(genericSlash(token));
+    if (lower.find(lower_token) != eastl::string::npos) {
+      return true;
+    }
+  }
+  return false;
 }
 
-bool isSetFilepath(const eastl::string& filepath) {
+bool shouldSkipSuite(const eastl::string& filepath,
+                     const SeWorldFlattenRules& rules) {
+  if (rules.skip_suite_tokens.empty()) {
+    return false;
+  }
   const eastl::string lower = toLowerCopy(genericSlash(filepath));
-  return lower.find("assets/sets/hub/") != eastl::string::npos ||
-         lower.find("assets/sets/fence/") != eastl::string::npos ||
-         lower.find("assets/sets/clearing/") != eastl::string::npos ||
-         lower.find("assets/sets/world/") != eastl::string::npos;
+  return containsAnyLowerToken(lower, rules.skip_suite_tokens);
 }
 
-bool isLibraryOrPropFilepath(const eastl::string& filepath) {
+bool isSetFilepath(const eastl::string& filepath,
+                   const SeWorldFlattenRules& rules) {
+  if (rules.set_path_tokens.empty()) {
+    return false;
+  }
   const eastl::string lower = toLowerCopy(genericSlash(filepath));
+  return containsAnyLowerToken(lower, rules.set_path_tokens);
+}
+
+bool isLibraryOrPropFilepath(const eastl::string& filepath,
+                             const SeWorldFlattenRules& rules) {
+  const eastl::string lower = toLowerCopy(genericSlash(filepath));
+  if (!rules.library_path_tokens.empty()) {
+    return containsAnyLowerToken(lower, rules.library_path_tokens);
+  }
   return lower.find("assets/lib/") != eastl::string::npos ||
          lower.find("assets/props/") != eastl::string::npos;
 }
 
-/// Godot cliff libraries keep two GEO meshes: the rock body plus a snow
-/// overlay (`GEO-stone_plateau_snow_*` / `GEO-stone_wall_snow_*`). Other
-/// library items stay one MeshRenderer on the instance so foliage cards
-/// do not explode the scene.
-/// Walk-through foliage and tripping-hazard libraries use Area3D / ToppleEntity
-/// in Godot (`grass.gd`, `reeds.gd`, `shrubs.gd`, `generic_tripping_hazard.gd`,
-/// small tripping `rocks.gd`). Baking their `collision_info` primitives as
-/// query-only Areas (layer 5 = bit 16) preserves trigger detection without
-/// turning grass blades and tiny roots into solid walls.
-bool looksLikeAreaOnlyColliderLibrary(const fs::path& path) {
+/// Walk-through foliage and trigger-only libraries matched by project rules
+/// bake their primitive `collision_info` shapes as query-only Areas
+/// (layer 5 = bit 16).
+bool looksLikeAreaOnlyColliderLibrary(const fs::path& path,
+                                      const SeWorldFlattenRules& rules) {
+  if (rules.area_only_collider_tokens.empty()) {
+    return false;
+  }
   const eastl::string lower =
       toLowerCopy(genericSlash(eastl::string(path.generic_string().c_str())));
-  return lower.find("shrubs_and_grass/") != eastl::string::npos ||
-         lower.find("roots_simple/") != eastl::string::npos ||
-         lower.find("boulders_small/") != eastl::string::npos;
+  return containsAnyLowerToken(lower, rules.area_only_collider_tokens);
 }
 
-/// Known missing IDs in Godot's own `asset_index.json` where the target glTF
-/// was never exported on disk, mapped explicitly to the nearest real Godot
-/// sibling asset (never an invented mesh binary).
-/// - `9c53197a476fa552` (`LI-bushlet_blue_delicate_006`): Godot only ships
-///   `LI-bushlet_blue_delicate_001..005`; alias to `fae26a3047162dca` (`..._005`).
-const char* resolveMissingAssetIdAlias(const eastl::string& asset_id) {
-  if (asset_id == "9c53197a476fa552") {
-    return "fae26a3047162dca";
+const char* resolveMissingAssetIdAlias(const eastl::string& asset_id,
+                                       const SeWorldFlattenRules& rules) {
+  for (const SeWorldFlattenAssetIdAlias& alias :
+       rules.missing_asset_id_aliases) {
+    if (alias.from_id == asset_id && !alias.to_id.empty()) {
+      return alias.to_id.c_str();
+    }
   }
   return nullptr;
 }
 
-/// Assigns Godot-equivalent ToppleManager / WiggleManager / TrippingHazard
-/// gameplay groups based on the library path of an instanced SE-world prop.
+/// Assigns project-configured gameplay groups based on the library path of an
+/// instanced prop (first matching rule wins).
 void appendGameplayGroupsForLibrary(const fs::path& path,
+                                    const SeWorldFlattenRules& rules,
                                     eastl::vector<eastl::string>& out_groups,
                                     SeWorldFlattenStats& stats) {
+  if (rules.gameplay_group_rules.empty()) {
+    return;
+  }
   const eastl::string lower =
       toLowerCopy(genericSlash(eastl::string(path.generic_string().c_str())));
-  if (lower.find("assets/lib/bushes/") != eastl::string::npos) {
-    out_groups.push_back("WiggleBush");
-    ++stats.wiggle_bush_entities;
+  for (const SeWorldFlattenGameplayGroupRule& rule :
+       rules.gameplay_group_rules) {
+    if (rule.path_contains.empty()) {
+      continue;
+    }
+    const eastl::string needle = toLowerCopy(genericSlash(rule.path_contains));
+    if (lower.find(needle) == eastl::string::npos) {
+      continue;
+    }
+    bool counted_wiggle = false;
+    bool counted_topple = false;
+    for (const eastl::string& g : rule.groups) {
+      out_groups.push_back(g);
+      if (!counted_wiggle && g == "WiggleBush") {
+        ++stats.wiggle_bush_entities;
+        counted_wiggle = true;
+      } else if (!counted_topple &&
+                 (g == "ToppleFoliage" || g == "ToppleHazard")) {
+        ++stats.topple_foliage_entities;
+        counted_topple = true;
+      }
+    }
     return;
-  }
-  if (lower.find("shrubs_and_grass/grass/") != eastl::string::npos) {
-    out_groups.push_back("ToppleFoliage");
-    out_groups.push_back("CollisionGrass");
-    ++stats.topple_foliage_entities;
-    return;
-  }
-  if (lower.find("shrubs_and_grass/") != eastl::string::npos) {
-    out_groups.push_back("ToppleFoliage");
-    out_groups.push_back("TrippingHazard");
-    ++stats.topple_foliage_entities;
-    return;
-  }
-  if (lower.find("roots_simple/") != eastl::string::npos ||
-      lower.find("boulders_small/") != eastl::string::npos) {
-    out_groups.push_back("ToppleHazard");
-    out_groups.push_back("TrippingHazard");
-    ++stats.topple_foliage_entities;
   }
 }
 
-bool looksLikeMultiGeoCliffLibrary(const fs::path& path) {
+bool looksLikeMultiGeoLibrary(const fs::path& path,
+                              const SeWorldFlattenRules& rules) {
+  if (rules.multi_geo_library_tokens.empty()) {
+    return false;
+  }
   const eastl::string lower =
       toLowerCopy(genericSlash(eastl::string(path.generic_string().c_str())));
-  return lower.find("stone_plateaus/") != eastl::string::npos ||
-         lower.find("li-stone_plateau") != eastl::string::npos ||
-         lower.find("stone_walls/") != eastl::string::npos ||
-         lower.find("li-stone_wall") != eastl::string::npos;
+  return containsAnyLowerToken(lower, rules.multi_geo_library_tokens);
 }
 
 eastl::string jsonStringAfterKey(const char* object_begin, const char* object_end,
@@ -375,6 +397,7 @@ bool nodeHasDrawableMesh(const cgltf_node* node) {
 
 struct FlattenBaker {
   const SeWorldFlattenOptions* options{nullptr};
+  const SeWorldFlattenRules* rules{nullptr};
   SeWorldFlattenStats* stats{nullptr};
   Scene* scene{nullptr};
   eastl::hash_map<eastl::string, AssetIndexEntry> index;
@@ -462,7 +485,7 @@ struct FlattenBaker {
       return;
     }
     if (collider.shape != ColliderShapeKind::TriangleMesh &&
-        looksLikeAreaOnlyColliderLibrary(gltf_absolute)) {
+        looksLikeAreaOnlyColliderLibrary(gltf_absolute, *rules)) {
       collider.body_kind = ColliderBodyKind::Area;
       collider.layer = 16u;
       collider.mask = 0xFFFFFFFFu;
@@ -764,7 +787,7 @@ struct FlattenBaker {
     }
     auto found = index.find(asset_id);
     if (found == index.end()) {
-      if (const char* alias_id = resolveMissingAssetIdAlias(asset_id)) {
+      if (const char* alias_id = resolveMissingAssetIdAlias(asset_id, *rules)) {
         found = index.find(eastl::string(alias_id));
         if (found != index.end()) {
           ++stats->aliased_missing_id;
@@ -780,7 +803,7 @@ struct FlattenBaker {
       return;
     }
     const AssetIndexEntry& entry = found->second;
-    if (shouldSkipSuite(entry.filepath)) {
+    if (shouldSkipSuite(entry.filepath, *rules)) {
       ++stats->skipped_suite;
       return;
     }
@@ -811,9 +834,9 @@ struct FlattenBaker {
     }
 
     FlattenKind child_kind = parent_kind;
-    if (isSetFilepath(entry.filepath)) {
+    if (isSetFilepath(entry.filepath, *rules)) {
       child_kind = FlattenKind::set;
-    } else if (isLibraryOrPropFilepath(entry.filepath)) {
+    } else if (isLibraryOrPropFilepath(entry.filepath, *rules)) {
       child_kind = FlattenKind::library;
     }
 
@@ -824,17 +847,15 @@ struct FlattenBaker {
     const eastl::string stem = gltfNodeDisplayName(node);
     eastl::string mesh_guid;
     if (child_kind == FlattenKind::library &&
-        !looksLikeMultiGeoCliffLibrary(absolute)) {
-      // Layout LI/PR keep one MeshRenderer on the instance (pre-pond bake).
-      // Expanding every library GEO as a child exploded SE-world to 41k
-      // entities and AV'd GPU-driven capture. Set GEO still expands below.
-      // Cliff library glTFs are the exception: mesh 0 is the rock body,
-      // mesh 1 is the snow overlay (plateau deck / wall snow).
+        !looksLikeMultiGeoLibrary(absolute, *rules)) {
+      // Layout LI/PR keep one MeshRenderer on the instance so foliage cards do
+      // not explode the scene. Multi-GEO libraries configured by project rules
+      // expand all drawable GEO child meshes.
       mesh_guid = firstDrawableMeshGuid(child_data, absolute);
     }
     eastl::vector<eastl::string> groups;
     if (child_kind == FlattenKind::library) {
-      appendGameplayGroupsForLibrary(absolute, groups, *stats);
+      appendGameplayGroupsForLibrary(absolute, *rules, groups, *stats);
     }
     const eastl::string entity_name =
         emitEntity(stem, position, rotation, scale, parent_name, mesh_guid,
@@ -876,7 +897,7 @@ struct FlattenBaker {
     eastl::string current_parent = parent_name;
     const bool expand_drawable_geo =
         parent_kind != FlattenKind::library ||
-        looksLikeMultiGeoCliffLibrary(gltf_absolute);
+        looksLikeMultiGeoLibrary(gltf_absolute, *rules);
     if (expand_drawable_geo && nodeHasDrawableMesh(node) &&
         data != nullptr && node->mesh != nullptr) {
       const size_t mesh_index = static_cast<size_t>(node->mesh - data->meshes);
@@ -932,12 +953,99 @@ struct FlattenBaker {
 
 }  // namespace
 
+bool SeWorldFlattenRules::loadFromFile(const fs::path& path) {
+  eastl::string text;
+  if (!readTextFile(path, text)) {
+    return false;
+  }
+  return loadFromYamlText(text);
+}
+
+bool SeWorldFlattenRules::loadFromYamlText(const eastl::string& yaml_text) {
+  clear();
+  if (yaml_text.empty()) {
+    return true;
+  }
+  auto readStringList = [](const YAML::Node& node,
+                           eastl::vector<eastl::string>& out) {
+    if (!node || !node.IsSequence()) {
+      return;
+    }
+    for (const YAML::Node& item : node) {
+      if (item.IsScalar()) {
+        out.push_back(item.as<std::string>().c_str());
+      }
+    }
+  };
+  try {
+    const YAML::Node root =
+        YAML::Load(std::string(yaml_text.c_str(), yaml_text.size()));
+    if (!root || !root.IsMap()) {
+      return false;
+    }
+    readStringList(root["skip_suite_tokens"], skip_suite_tokens);
+    readStringList(root["set_path_tokens"], set_path_tokens);
+    readStringList(root["library_path_tokens"], library_path_tokens);
+    readStringList(root["area_only_collider_tokens"], area_only_collider_tokens);
+    readStringList(root["multi_geo_library_tokens"], multi_geo_library_tokens);
+    if (const YAML::Node aliases = root["missing_asset_id_aliases"];
+        aliases && aliases.IsSequence()) {
+      for (const YAML::Node& item : aliases) {
+        if (!item || !item.IsMap()) {
+          continue;
+        }
+        SeWorldFlattenAssetIdAlias alias{};
+        if (const YAML::Node from = item["from_id"]; from && from.IsScalar()) {
+          alias.from_id = from.as<std::string>().c_str();
+        }
+        if (const YAML::Node to = item["to_id"]; to && to.IsScalar()) {
+          alias.to_id = to.as<std::string>().c_str();
+        }
+        if (!alias.from_id.empty() && !alias.to_id.empty()) {
+          missing_asset_id_aliases.push_back(eastl::move(alias));
+        }
+      }
+    }
+    if (const YAML::Node group_rules = root["gameplay_group_rules"];
+        group_rules && group_rules.IsSequence()) {
+      for (const YAML::Node& item : group_rules) {
+        if (!item || !item.IsMap()) {
+          continue;
+        }
+        SeWorldFlattenGameplayGroupRule rule{};
+        if (const YAML::Node pc = item["path_contains"]; pc && pc.IsScalar()) {
+          rule.path_contains = pc.as<std::string>().c_str();
+        }
+        readStringList(item["groups"], rule.groups);
+        if (!rule.path_contains.empty() && !rule.groups.empty()) {
+          gameplay_group_rules.push_back(eastl::move(rule));
+        }
+      }
+    }
+    return true;
+  } catch (const YAML::Exception& ex) {
+    LOG_WARN("[se-world-flatten] rules YAML parse failed: {}", ex.what());
+    clear();
+    return false;
+  }
+}
+
 SeWorldFlattenStats bakeSeWorldFlattenScene(const SeWorldFlattenOptions& options,
                                             Scene& out_scene) {
   SeWorldFlattenStats stats;
   if (options.layout_gltf.empty() || options.asset_index_json.empty()) {
     stats.error_message = "layout glTF and asset_index.json are required";
     return stats;
+  }
+
+  SeWorldFlattenRules loaded_rules;
+  const SeWorldFlattenRules* active_rules = &options.rules;
+  if (options.rules.empty() && !options.rules_yaml.empty()) {
+    if (!loaded_rules.loadFromFile(options.rules_yaml)) {
+      stats.error_message = "failed to load se_world_flatten rules YAML";
+      return stats;
+    }
+    active_rules = &loaded_rules;
   }
 
   eastl::string index_json;
@@ -948,6 +1056,7 @@ SeWorldFlattenStats bakeSeWorldFlattenScene(const SeWorldFlattenOptions& options
 
   FlattenBaker baker;
   baker.options = &options;
+  baker.rules = active_rules;
   baker.stats = &stats;
   baker.scene = &out_scene;
   if (!parseAssetIndexJson(index_json, baker.index)) {

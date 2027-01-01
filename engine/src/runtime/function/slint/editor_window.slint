@@ -267,7 +267,7 @@ export component MainEditorWindow inherits Window {
     in-out property <float> inspector-follow-far-fov: 38.0;
     in-out property <float> inspector-follow-look-height: 0.55;
     in-out property <float> inspector-follow-zoom-threshold: 2.0;
-    in-out property <float> inspector-follow-max-leash: 6.0;
+    in-out property <float> inspector-follow-max-tether: 6.0;
     in-out property <float> inspector-follow-close-share: 0.4;
     in-out property <float> inspector-follow-far-share: 1.2;
     in-out property <float> inspector-follow-pan-limit: 2.0;
@@ -278,21 +278,21 @@ export component MainEditorWindow inherits Window {
     in-out property <string> inspector-follow-secondary-group: "";
     in-out property <bool> inspector-camera-follow-expanded: true;
 
-    in property <bool> inspector-has-leash: false;
-    in-out property <bool> inspector-leash-enabled: true;
-    in-out property <string> inspector-leash-primary-group: "";
-    in-out property <string> inspector-leash-handler-group: "";
-    in-out property <string> inspector-leash-pivot-group: "";
-    in-out property <string> inspector-leash-secured-anchor: "";
-    in-out property <float> inspector-leash-max-length: 6.0;
-    in-out property <float> inspector-leash-locking-threshold: 4.5;
-    in-out property <float> inspector-leash-ribbon-width: 0.03;
-    in-out property <float> inspector-leash-color-r: 1.0;
-    in-out property <float> inspector-leash-color-g: 0.341333;
-    in-out property <float> inspector-leash-color-b: 0.24;
-    in-out property <float> inspector-leash-fixed-height: 0.35;
-    in-out property <bool> inspector-leash-start-secured: false;
-    in-out property <bool> inspector-leash-expanded: true;
+    in property <bool> inspector-has-tether: false;
+    in-out property <bool> inspector-tether-enabled: true;
+    in-out property <string> inspector-tether-primary-group: "";
+    in-out property <string> inspector-tether-handler-group: "";
+    in-out property <string> inspector-tether-pivot-group: "";
+    in-out property <string> inspector-tether-secured-anchor: "";
+    in-out property <float> inspector-tether-max-length: 6.0;
+    in-out property <float> inspector-tether-locking-threshold: 4.5;
+    in-out property <float> inspector-tether-ribbon-width: 0.03;
+    in-out property <float> inspector-tether-color-r: 1.0;
+    in-out property <float> inspector-tether-color-g: 0.341333;
+    in-out property <float> inspector-tether-color-b: 0.24;
+    in-out property <float> inspector-tether-fixed-height: 0.35;
+    in-out property <bool> inspector-tether-start-secured: false;
+    in-out property <bool> inspector-tether-expanded: true;
 
     in property <bool> inspector-has-light: false;
     in-out property <int> inspector-light-type: 0;
@@ -474,7 +474,7 @@ export component MainEditorWindow inherits Window {
     callback inspector-fog-edited(bool);
     callback inspector-environment-edited(bool);
     callback inspector-camera-follow-edited(bool);
-    callback inspector-leash-edited(bool);
+    callback inspector-tether-edited(bool);
     callback inspector-collider-edited(bool);
     callback inspector-character-controller-edited(bool);
     callback inspector-groups-edited();
@@ -1594,7 +1594,7 @@ export component MainEditorWindow inherits Window {
                         follow-far-fov <=> root.inspector-follow-far-fov;
                         follow-look-height <=> root.inspector-follow-look-height;
                         follow-zoom-threshold <=> root.inspector-follow-zoom-threshold;
-                        follow-max-leash <=> root.inspector-follow-max-leash;
+                        follow-max-tether <=> root.inspector-follow-max-tether;
                         follow-close-share <=> root.inspector-follow-close-share;
                         follow-far-share <=> root.inspector-follow-far-share;
                         follow-pan-limit <=> root.inspector-follow-pan-limit;
@@ -1605,22 +1605,22 @@ export component MainEditorWindow inherits Window {
                         follow-secondary-group <=> root.inspector-follow-secondary-group;
                         camera-follow-expanded <=> root.inspector-camera-follow-expanded;
                         camera-follow-edited(commit) => { root.inspector-camera-follow-edited(commit); }
-                        has-leash: root.inspector-has-leash;
-                        leash-enabled <=> root.inspector-leash-enabled;
-                        leash-primary-group <=> root.inspector-leash-primary-group;
-                        leash-handler-group <=> root.inspector-leash-handler-group;
-                        leash-pivot-group <=> root.inspector-leash-pivot-group;
-                        leash-secured-anchor <=> root.inspector-leash-secured-anchor;
-                        leash-max-length <=> root.inspector-leash-max-length;
-                        leash-locking-threshold <=> root.inspector-leash-locking-threshold;
-                        leash-ribbon-width <=> root.inspector-leash-ribbon-width;
-                        leash-color-r <=> root.inspector-leash-color-r;
-                        leash-color-g <=> root.inspector-leash-color-g;
-                        leash-color-b <=> root.inspector-leash-color-b;
-                        leash-fixed-height <=> root.inspector-leash-fixed-height;
-                        leash-start-secured <=> root.inspector-leash-start-secured;
-                        leash-expanded <=> root.inspector-leash-expanded;
-                        leash-edited(commit) => { root.inspector-leash-edited(commit); }
+                        has-tether: root.inspector-has-tether;
+                        tether-enabled <=> root.inspector-tether-enabled;
+                        tether-primary-group <=> root.inspector-tether-primary-group;
+                        tether-handler-group <=> root.inspector-tether-handler-group;
+                        tether-pivot-group <=> root.inspector-tether-pivot-group;
+                        tether-secured-anchor <=> root.inspector-tether-secured-anchor;
+                        tether-max-length <=> root.inspector-tether-max-length;
+                        tether-locking-threshold <=> root.inspector-tether-locking-threshold;
+                        tether-ribbon-width <=> root.inspector-tether-ribbon-width;
+                        tether-color-r <=> root.inspector-tether-color-r;
+                        tether-color-g <=> root.inspector-tether-color-g;
+                        tether-color-b <=> root.inspector-tether-color-b;
+                        tether-fixed-height <=> root.inspector-tether-fixed-height;
+                        tether-start-secured <=> root.inspector-tether-start-secured;
+                        tether-expanded <=> root.inspector-tether-expanded;
+                        tether-edited(commit) => { root.inspector-tether-edited(commit); }
                         has-light: root.inspector-has-light;
                         light-type <=> root.inspector-light-type;
                         light-comp-color-r <=> root.inspector-light-color-r;
@@ -3005,7 +3005,7 @@ export component MainEditorWindow inherits Window {
                         follow-far-fov <=> root.inspector-follow-far-fov;
                         follow-look-height <=> root.inspector-follow-look-height;
                         follow-zoom-threshold <=> root.inspector-follow-zoom-threshold;
-                        follow-max-leash <=> root.inspector-follow-max-leash;
+                        follow-max-tether <=> root.inspector-follow-max-tether;
                         follow-close-share <=> root.inspector-follow-close-share;
                         follow-far-share <=> root.inspector-follow-far-share;
                         follow-pan-limit <=> root.inspector-follow-pan-limit;
@@ -3016,22 +3016,22 @@ export component MainEditorWindow inherits Window {
                         follow-secondary-group <=> root.inspector-follow-secondary-group;
                         camera-follow-expanded <=> root.inspector-camera-follow-expanded;
                         camera-follow-edited(commit) => { root.inspector-camera-follow-edited(commit); }
-                        has-leash: root.inspector-has-leash;
-                        leash-enabled <=> root.inspector-leash-enabled;
-                        leash-primary-group <=> root.inspector-leash-primary-group;
-                        leash-handler-group <=> root.inspector-leash-handler-group;
-                        leash-pivot-group <=> root.inspector-leash-pivot-group;
-                        leash-secured-anchor <=> root.inspector-leash-secured-anchor;
-                        leash-max-length <=> root.inspector-leash-max-length;
-                        leash-locking-threshold <=> root.inspector-leash-locking-threshold;
-                        leash-ribbon-width <=> root.inspector-leash-ribbon-width;
-                        leash-color-r <=> root.inspector-leash-color-r;
-                        leash-color-g <=> root.inspector-leash-color-g;
-                        leash-color-b <=> root.inspector-leash-color-b;
-                        leash-fixed-height <=> root.inspector-leash-fixed-height;
-                        leash-start-secured <=> root.inspector-leash-start-secured;
-                        leash-expanded <=> root.inspector-leash-expanded;
-                        leash-edited(commit) => { root.inspector-leash-edited(commit); }
+                        has-tether: root.inspector-has-tether;
+                        tether-enabled <=> root.inspector-tether-enabled;
+                        tether-primary-group <=> root.inspector-tether-primary-group;
+                        tether-handler-group <=> root.inspector-tether-handler-group;
+                        tether-pivot-group <=> root.inspector-tether-pivot-group;
+                        tether-secured-anchor <=> root.inspector-tether-secured-anchor;
+                        tether-max-length <=> root.inspector-tether-max-length;
+                        tether-locking-threshold <=> root.inspector-tether-locking-threshold;
+                        tether-ribbon-width <=> root.inspector-tether-ribbon-width;
+                        tether-color-r <=> root.inspector-tether-color-r;
+                        tether-color-g <=> root.inspector-tether-color-g;
+                        tether-color-b <=> root.inspector-tether-color-b;
+                        tether-fixed-height <=> root.inspector-tether-fixed-height;
+                        tether-start-secured <=> root.inspector-tether-start-secured;
+                        tether-expanded <=> root.inspector-tether-expanded;
+                        tether-edited(commit) => { root.inspector-tether-edited(commit); }
                         has-light: root.inspector-has-light;
                         light-type <=> root.inspector-light-type;
                         light-comp-color-r <=> root.inspector-light-color-r;

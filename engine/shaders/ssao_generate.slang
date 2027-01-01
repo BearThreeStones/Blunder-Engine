@@ -67,7 +67,7 @@ float3 reconstructViewPos(float2 uv, float depth)
 float3 faceNormal(float3 origin)
 {
     // Derivatives of the view position are the surface. The view ray is not:
-    // a hemisphere along it sits under the snow and the mid-field shades itself.
+    // a hemisphere along it sits under the surface and the mid-field shades itself.
     float3 n = cross(ddx(origin), ddy(origin));
     float nlen = length(n);
     n = nlen > 1e-5 ? n / nlen : float3(0.0, 1.0, 0.0);
@@ -105,7 +105,7 @@ float computeRawAo(float2 uv, float3 origin, float3 n)
         // NDC y=-1 is the top of the depth image. Do not flip uv again.
         float2 sampleUv = offset.xy * 0.5 + 0.5;
         // Off-screen taps clamp to the border. Depth 0 there reads as the near
-        // plane and occludes the first rows of the snow.
+        // plane and occludes the first rows of the ground.
         if (sampleUv.x <= 0.0 || sampleUv.y <= 0.0 ||
             sampleUv.x >= 1.0 || sampleUv.y >= 1.0)
         {
