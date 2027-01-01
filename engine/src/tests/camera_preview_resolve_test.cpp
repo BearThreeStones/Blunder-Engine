@@ -181,7 +181,7 @@ int main() {
     follow.far_fov = 38.0f;
     follow.look_height = 0.5f;
     follow.zoom_out_threshold = 2.0f;
-    follow.max_leash_length = 6.0f;
+    follow.max_tether_length = 6.0f;
     follow.close_share = 0.4f;
     follow.far_share = 1.2f;
     follow.mode = "follow";
@@ -297,7 +297,7 @@ int main() {
     follow.far_pitch_degrees = 52.0f;
     follow.look_height = 0.5f;
     follow.zoom_out_threshold = 2.0f;
-    follow.max_leash_length = 6.0f;
+    follow.max_tether_length = 6.0f;
     follow.close_share = 0.4f;
     follow.far_share = 1.2f;
     follow.primary_group = "HeroGroup";

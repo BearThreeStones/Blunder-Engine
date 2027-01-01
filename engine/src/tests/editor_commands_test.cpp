@@ -223,6 +223,52 @@ int main() {
     expect_true("main camera tombstoned", scene.isTombstoned(id));
   }
 
+  // CameraFollow and Tether component command round-trips
+  {
+    SceneInstance scene;
+    const EntityId id = scene.createEntity(
+        "Rig", Vec3(0, 0, 0), glm::identity<Quat>(), Vec3(1));
+    CameraFollowComponent follow_before{};
+    follow_before.max_tether_length = 6.0f;
+    CameraFollowComponent follow_after = follow_before;
+    follow_after.max_tether_length = 9.5f;
+    follow_after.mode = "pan";
+    scene.setCameraFollow(id, follow_after);
+
+    TetherComponent tether_before{};
+    tether_before.max_length = 6.0f;
+    tether_before.primary_group = "A";
+    TetherComponent tether_after = tether_before;
+    tether_after.max_length = 10.0f;
+    tether_after.primary_group = "B";
+    scene.setTether(id, tether_after);
+
+    DocumentHistory history;
+    history.push(makeSetCameraFollowComponentCommand(
+        &scene, id, follow_before, follow_after, SelectionSnapshot{id},
+        SelectionSnapshot{id}));
+    history.push(makeSetTetherComponentCommand(
+        &scene, id, tether_before, tether_after, SelectionSnapshot{id},
+        SelectionSnapshot{id}));
+
+    expect_true("undo tether command",
+                history.undo() && scene.getTether(id) != nullptr &&
+                    scene.getTether(id)->max_length == 6.0f &&
+                    scene.getTether(id)->primary_group == "A");
+    expect_true("undo cameraFollow command",
+                history.undo() && scene.getCameraFollow(id) != nullptr &&
+                    scene.getCameraFollow(id)->max_tether_length == 6.0f &&
+                    scene.getCameraFollow(id)->mode == "follow");
+    expect_true("redo cameraFollow command",
+                history.redo() && scene.getCameraFollow(id) != nullptr &&
+                    scene.getCameraFollow(id)->max_tether_length == 9.5f &&
+                    scene.getCameraFollow(id)->mode == "pan");
+    expect_true("redo tether command",
+                history.redo() && scene.getTether(id) != nullptr &&
+                    scene.getTether(id)->max_length == 10.0f &&
+                    scene.getTether(id)->primary_group == "B");
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

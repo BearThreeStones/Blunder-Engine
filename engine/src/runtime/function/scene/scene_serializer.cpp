@@ -1041,8 +1041,11 @@ bool parseCameraFollowObject(const char* object_start, const char* object_end,
                   out_follow.look_height);
   parseFloatField(object_start, object_end, "\"zoomOutThreshold\"",
                   out_follow.zoom_out_threshold);
-  parseFloatField(object_start, object_end, "\"maxLeashLength\"",
-                  out_follow.max_leash_length);
+  if (!parseFloatField(object_start, object_end, "\"maxTetherLength\"",
+                       out_follow.max_tether_length)) {
+    parseFloatField(object_start, object_end, "\"maxLeashLength\"",
+                    out_follow.max_tether_length);
+  }
   parseFloatField(object_start, object_end, "\"closeShare\"",
                   out_follow.close_share);
   parseFloatField(object_start, object_end, "\"farShare\"",
@@ -1064,35 +1067,35 @@ bool parseCameraFollowObject(const char* object_start, const char* object_end,
   return true;
 }
 
-bool parseLeashObject(const char* object_start, const char* object_end,
-                      LeashComponent& out_leash) {
-  parseBoolField(object_start, object_end, "\"enabled\"", out_leash.enabled);
+bool parseTetherObject(const char* object_start, const char* object_end,
+                       TetherComponent& out_tether) {
+  parseBoolField(object_start, object_end, "\"enabled\"", out_tether.enabled);
   parseStringField(object_start, object_end, "\"primaryGroup\"",
-                   out_leash.primary_group);
-  if (out_leash.primary_group.empty()) {
+                   out_tether.primary_group);
+  if (out_tether.primary_group.empty()) {
     parseStringField(object_start, object_end, "\"dogGroup\"",
-                     out_leash.primary_group);
+                     out_tether.primary_group);
   }
   parseStringField(object_start, object_end, "\"handlerGroup\"",
-                   out_leash.handler_group);
+                   out_tether.handler_group);
   parseStringField(object_start, object_end, "\"pivotGroup\"",
-                   out_leash.pivot_group);
+                   out_tether.pivot_group);
   parseStringField(object_start, object_end, "\"securedAnchorEntity\"",
-                   out_leash.secured_anchor_entity);
+                   out_tether.secured_anchor_entity);
   parseFloatField(object_start, object_end, "\"maxLength\"",
-                  out_leash.max_length);
+                  out_tether.max_length);
   parseFloatField(object_start, object_end, "\"lockingThreshold\"",
-                  out_leash.locking_threshold);
+                  out_tether.locking_threshold);
   parseFloatField(object_start, object_end, "\"ribbonWidth\"",
-                  out_leash.ribbon_width);
-  parseVec3Field(object_start, object_end, "\"color\"", out_leash.color,
-                 out_leash.color);
+                  out_tether.ribbon_width);
+  parseVec3Field(object_start, object_end, "\"color\"", out_tether.color,
+                 out_tether.color);
   parseFloatField(object_start, object_end, "\"fixedHeight\"",
-                  out_leash.fixed_height);
+                  out_tether.fixed_height);
   parseBoolField(object_start, object_end, "\"startSecured\"",
-                 out_leash.start_secured);
-  parseBoolField(object_start, object_end, "\"lit\"", out_leash.lit);
-  sanitizeLeashComponent(out_leash);
+                 out_tether.start_secured);
+  parseBoolField(object_start, object_end, "\"lit\"", out_tether.lit);
+  sanitizeTetherComponent(out_tether);
   return true;
 }
 
@@ -1461,12 +1464,16 @@ bool parseEntityObject(const char* object_start, const char* object_end,
     }
   }
 
-  const char* leash_end = nullptr;
-  const char* leash_content =
-      findObjectAfterKeyBounded(object_start, object_end, "\"leash\"", &leash_end);
-  if (leash_content != nullptr) {
-    out_entity.has_leash = true;
-    if (!parseLeashObject(leash_content, leash_end, out_entity.leash)) {
+  const char* tether_end = nullptr;
+  const char* tether_content =
+      findObjectAfterKeyBounded(object_start, object_end, "\"tether\"", &tether_end);
+  if (tether_content == nullptr) {
+    tether_content = findObjectAfterKeyBounded(object_start, object_end,
+                                               "\"leash\"", &tether_end);
+  }
+  if (tether_content != nullptr) {
+    out_entity.has_tether = true;
+    if (!parseTetherObject(tether_content, tether_end, out_entity.tether)) {
       return false;
     }
   }
@@ -2329,7 +2336,7 @@ void appendCameraFollowJson(eastl::string& out,
       "        \"nearPitchDegrees\": %.6g,\n        \"farPitchDegrees\": %.6g,\n"
       "        \"nearFov\": %.6g,\n        \"farFov\": %.6g,\n"
       "        \"lookHeight\": %.6g,\n        \"zoomOutThreshold\": %.6g,\n"
-      "        \"maxLeashLength\": %.6g,\n        \"closeShare\": %.6g,\n"
+      "        \"maxTetherLength\": %.6g,\n        \"closeShare\": %.6g,\n"
       "        \"farShare\": %.6g,\n        \"panLimit\": %.6g,\n"
       "        \"dofEnabled\": %s,\n        \"dofTransition\": %.6g,\n"
       "        \"dofAmount\": %.6g,\n        \"mode\": ",
@@ -2340,7 +2347,7 @@ void appendCameraFollowJson(eastl::string& out,
       static_cast<double>(s.far_pitch_degrees), static_cast<double>(s.near_fov),
       static_cast<double>(s.far_fov), static_cast<double>(s.look_height),
       static_cast<double>(s.zoom_out_threshold),
-      static_cast<double>(s.max_leash_length),
+      static_cast<double>(s.max_tether_length),
       static_cast<double>(s.close_share), static_cast<double>(s.far_share),
       static_cast<double>(s.pan_limit), s.dof_enabled ? "true" : "false",
       static_cast<double>(s.dof_transition), static_cast<double>(s.dof_amount));
@@ -2353,11 +2360,11 @@ void appendCameraFollowJson(eastl::string& out,
   out.append("\n      }");
 }
 
-void appendLeashJson(eastl::string& out, const LeashComponent& leash) {
+void appendTetherJson(eastl::string& out, const TetherComponent& tether) {
   char buffer[512];
-  LeashComponent s = leash;
-  sanitizeLeashComponent(s);
-  out.append(",\n      \"leash\": {\n");
+  TetherComponent s = tether;
+  sanitizeTetherComponent(s);
+  out.append(",\n      \"tether\": {\n");
   out.append("        \"enabled\": ");
   out.append(s.enabled ? "true" : "false");
   out.append(",\n        \"primaryGroup\": ");
@@ -2687,8 +2694,8 @@ void appendEntityJson(eastl::string& out, const SceneEntityDefinition& entity,
     appendCameraFollowJson(out, entity.camera_follow);
   }
 
-  if (entity.has_leash) {
-    appendLeashJson(out, entity.leash);
+  if (entity.has_tether) {
+    appendTetherJson(out, entity.tether);
   }
 
   if (entity.has_light) {
@@ -2970,17 +2977,23 @@ bool patchRotationField(const SceneDocument& doc, size_t entity_index,
   return true;
 }
 
-bool syncCanonField(const SceneDocument& doc, size_t entity_index,
-                    const SceneEntityIndex& entity, const char* key,
-                    const eastl::string& file_canon, const eastl::string& live_canon,
-                    eastl::vector<SceneTextEdit>& edits) {
+bool syncCanonFieldWithAlias(const SceneDocument& doc, size_t entity_index,
+                             const SceneEntityIndex& entity, const char* key,
+                             const char* legacy_key,
+                             const eastl::string& file_canon,
+                             const eastl::string& live_canon,
+                             eastl::vector<SceneTextEdit>& edits) {
   if (file_canon == live_canon) {
     return true;
   }
   if (live_canon.empty()) {
     return false;
   }
-  if (const SceneFieldSpan* span = doc.findField(entity_index, key)) {
+  const SceneFieldSpan* span = doc.findField(entity_index, key);
+  if (span == nullptr && legacy_key != nullptr) {
+    span = doc.findField(entity_index, legacy_key);
+  }
+  if (span != nullptr) {
     eastl::string quoted("\"");
     quoted.append(key);
     quoted.append("\"");
@@ -2996,6 +3009,14 @@ bool syncCanonField(const SceneDocument& doc, size_t entity_index,
   }
   pushEdit(edits, entity.object_end - 1, entity.object_end - 1, live_canon);
   return true;
+}
+
+bool syncCanonField(const SceneDocument& doc, size_t entity_index,
+                    const SceneEntityIndex& entity, const char* key,
+                    const eastl::string& file_canon, const eastl::string& live_canon,
+                    eastl::vector<SceneTextEdit>& edits) {
+  return syncCanonFieldWithAlias(doc, entity_index, entity, key, nullptr,
+                                 file_canon, live_canon, edits);
 }
 
 eastl::string cameraCanon(const SceneEntityDefinition& entity) {
@@ -3016,12 +3037,12 @@ eastl::string cameraFollowCanon(const SceneEntityDefinition& entity) {
   return out;
 }
 
-eastl::string leashCanon(const SceneEntityDefinition& entity) {
-  if (!entity.has_leash) {
+eastl::string tetherCanon(const SceneEntityDefinition& entity) {
+  if (!entity.has_tether) {
     return eastl::string();
   }
   eastl::string out;
-  appendLeashJson(out, entity.leash);
+  appendTetherJson(out, entity.tether);
   return out;
 }
 
@@ -3246,8 +3267,9 @@ bool writeIndexedScene(const SceneInstance& world, const SceneDocument& doc,
                         edits) ||
         !syncCanonField(doc, i, index, "cameraFollow", cameraFollowCanon(file_def),
                         cameraFollowCanon(live), edits) ||
-        !syncCanonField(doc, i, index, "leash", leashCanon(file_def),
-                        leashCanon(live), edits) ||
+        !syncCanonFieldWithAlias(doc, i, index, "tether", "leash",
+                                 tetherCanon(file_def), tetherCanon(live),
+                                 edits) ||
         !syncCanonField(doc, i, index, "light", lightCanon(file_def), lightCanon(live),
                         edits) ||
         !syncCanonField(doc, i, index, "fog", fogCanon(file_def), fogCanon(live), edits) ||

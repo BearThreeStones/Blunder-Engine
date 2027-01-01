@@ -1573,8 +1573,8 @@ void SlintSystem::bindEditorWindowCallbacks() {
   component.on_inspector_camera_edited([this](bool commit) { applyInspectorCamera(commit); });
   component.on_inspector_camera_follow_edited(
       [this](bool commit) { applyInspectorCameraFollow(commit); });
-  component.on_inspector_leash_edited(
-      [this](bool commit) { applyInspectorLeash(commit); });
+  component.on_inspector_tether_edited(
+      [this](bool commit) { applyInspectorTether(commit); });
   component.on_inspector_light_edited([this](bool commit) { applyInspectorLight(commit); });
   component.on_inspector_fog_edited([this](bool commit) { applyInspectorFog(commit); });
   component.on_inspector_environment_edited(
@@ -5098,9 +5098,9 @@ void SlintSystem::applyInspectorColorHex(int target,
         ui->set_inspector_env_bg_color_b(b);
         break;
       case 10:
-        ui->set_inspector_leash_color_r(r);
-        ui->set_inspector_leash_color_g(g);
-        ui->set_inspector_leash_color_b(b);
+        ui->set_inspector_tether_color_r(r);
+        ui->set_inspector_tether_color_g(g);
+        ui->set_inspector_tether_color_b(b);
         break;
       default:
         return;
@@ -5121,7 +5121,7 @@ void SlintSystem::applyInspectorColorHex(int target,
     return;
   }
   if (target == 10) {
-    applyInspectorLeash(true);
+    applyInspectorTether(true);
     return;
   }
   const int field = target == 1 ? 0 : (target == 2 ? 3 : (target == 3 ? 4 : 5));
@@ -5335,7 +5335,7 @@ void SlintSystem::syncInspectorFromSelection() {
       syncInspectorSkeletonModifiersFromSelection();
       syncInspectorCameraFromSelection();
       syncInspectorCameraFollowFromSelection();
-      syncInspectorLeashFromSelection();
+      syncInspectorTetherFromSelection();
       syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
       syncInspectorEnvironmentFromSelection();
@@ -5364,7 +5364,7 @@ void SlintSystem::syncInspectorFromSelection() {
       syncInspectorSkeletonModifiersFromSelection();
       syncInspectorCameraFromSelection();
       syncInspectorCameraFollowFromSelection();
-      syncInspectorLeashFromSelection();
+      syncInspectorTetherFromSelection();
       syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
       syncInspectorEnvironmentFromSelection();
@@ -5518,7 +5518,7 @@ void SlintSystem::syncInspectorFromSelection() {
     syncInspectorSkeletonModifiersFromSelection();
     syncInspectorCameraFromSelection();
     syncInspectorCameraFollowFromSelection();
-    syncInspectorLeashFromSelection();
+    syncInspectorTetherFromSelection();
     syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
       syncInspectorEnvironmentFromSelection();
@@ -6914,7 +6914,7 @@ void SlintSystem::syncInspectorCameraFollowFromSelection() {
       ui->set_inspector_follow_far_fov(follow->far_fov);
       ui->set_inspector_follow_look_height(follow->look_height);
       ui->set_inspector_follow_zoom_threshold(follow->zoom_out_threshold);
-      ui->set_inspector_follow_max_leash(follow->max_leash_length);
+      ui->set_inspector_follow_max_tether(follow->max_tether_length);
       ui->set_inspector_follow_close_share(follow->close_share);
       ui->set_inspector_follow_far_share(follow->far_share);
       ui->set_inspector_follow_pan_limit(follow->pan_limit);
@@ -6971,7 +6971,7 @@ void SlintSystem::applyInspectorCameraFollow(bool commit) {
     after.far_fov = ui->get_inspector_follow_far_fov();
     after.look_height = ui->get_inspector_follow_look_height();
     after.zoom_out_threshold = ui->get_inspector_follow_zoom_threshold();
-    after.max_leash_length = ui->get_inspector_follow_max_leash();
+    after.max_tether_length = ui->get_inspector_follow_max_tether();
     after.close_share = ui->get_inspector_follow_close_share();
     after.far_share = ui->get_inspector_follow_far_share();
     after.pan_limit = ui->get_inspector_follow_pan_limit();
@@ -7020,7 +7020,7 @@ void SlintSystem::applyInspectorCameraFollow(bool commit) {
   }
 }
 
-void SlintSystem::syncInspectorLeashFromSelection() {
+void SlintSystem::syncInspectorTetherFromSelection() {
   if (!m_window_component || m_applying_inspector_sync) {
     return;
   }
@@ -7035,42 +7035,42 @@ void SlintSystem::syncInspectorLeashFromSelection() {
     ScopedDispatchGuard guard(m_slint_dispatch_depth);
     auto& ui = *m_window_component;
     if (!selection || !scene || !selection->hasSelection()) {
-      ui->set_inspector_has_leash(false);
+      ui->set_inspector_has_tether(false);
       return;
     }
     const eastl::vector<EntityId> ids = selection->getSelectedIds();
     if (ids.size() != 1) {
-      ui->set_inspector_has_leash(false);
+      ui->set_inspector_has_tether(false);
       return;
     }
-    if (const LeashComponent* leash = scene->getLeash(ids[0])) {
-      ui->set_inspector_has_leash(true);
-      ui->set_inspector_leash_enabled(leash->enabled);
-      ui->set_inspector_leash_primary_group(
-          slint::SharedString(leash->primary_group.c_str()));
-      ui->set_inspector_leash_handler_group(
-          slint::SharedString(leash->handler_group.c_str()));
-      ui->set_inspector_leash_pivot_group(
-          slint::SharedString(leash->pivot_group.c_str()));
-      ui->set_inspector_leash_secured_anchor(
-          slint::SharedString(leash->secured_anchor_entity.c_str()));
-      ui->set_inspector_leash_max_length(leash->max_length);
-      ui->set_inspector_leash_locking_threshold(leash->locking_threshold);
-      ui->set_inspector_leash_ribbon_width(leash->ribbon_width);
-      ui->set_inspector_leash_color_r(leash->color.r);
-      ui->set_inspector_leash_color_g(leash->color.g);
-      ui->set_inspector_leash_color_b(leash->color.b);
-      ui->set_inspector_leash_fixed_height(leash->fixed_height);
-      ui->set_inspector_leash_start_secured(leash->start_secured);
+    if (const TetherComponent* tether = scene->getTether(ids[0])) {
+      ui->set_inspector_has_tether(true);
+      ui->set_inspector_tether_enabled(tether->enabled);
+      ui->set_inspector_tether_primary_group(
+          slint::SharedString(tether->primary_group.c_str()));
+      ui->set_inspector_tether_handler_group(
+          slint::SharedString(tether->handler_group.c_str()));
+      ui->set_inspector_tether_pivot_group(
+          slint::SharedString(tether->pivot_group.c_str()));
+      ui->set_inspector_tether_secured_anchor(
+          slint::SharedString(tether->secured_anchor_entity.c_str()));
+      ui->set_inspector_tether_max_length(tether->max_length);
+      ui->set_inspector_tether_locking_threshold(tether->locking_threshold);
+      ui->set_inspector_tether_ribbon_width(tether->ribbon_width);
+      ui->set_inspector_tether_color_r(tether->color.r);
+      ui->set_inspector_tether_color_g(tether->color.g);
+      ui->set_inspector_tether_color_b(tether->color.b);
+      ui->set_inspector_tether_fixed_height(tether->fixed_height);
+      ui->set_inspector_tether_start_secured(tether->start_secured);
     } else {
-      ui->set_inspector_has_leash(false);
+      ui->set_inspector_has_tether(false);
     }
   } catch (const std::exception& e) {
-    LOG_ERROR("[SlintSystem::syncInspectorLeashFromSelection] {}", e.what());
+    LOG_ERROR("[SlintSystem::syncInspectorTetherFromSelection] {}", e.what());
   }
 }
 
-void SlintSystem::applyInspectorLeash(bool commit) {
+void SlintSystem::applyInspectorTether(bool commit) {
   if (!m_window_component || m_applying_inspector_sync) {
     return;
   }
@@ -7088,58 +7088,58 @@ void SlintSystem::applyInspectorLeash(bool commit) {
     return;
   }
   const EntityId entity_id = ids[0];
-  const LeashComponent* existing_leash = scene->getLeash(entity_id);
-  if (existing_leash == nullptr) {
+  const TetherComponent* existing_tether = scene->getTether(entity_id);
+  if (existing_tether == nullptr) {
     return;
   }
   try {
     const auto& ui = *m_window_component;
-    const LeashComponent existing = *existing_leash;
-    LeashComponent after = existing;
-    after.enabled = ui->get_inspector_leash_enabled();
-    after.primary_group = eastl::string(ui->get_inspector_leash_primary_group().data());
-    after.handler_group = eastl::string(ui->get_inspector_leash_handler_group().data());
-    after.pivot_group = eastl::string(ui->get_inspector_leash_pivot_group().data());
+    const TetherComponent existing = *existing_tether;
+    TetherComponent after = existing;
+    after.enabled = ui->get_inspector_tether_enabled();
+    after.primary_group = eastl::string(ui->get_inspector_tether_primary_group().data());
+    after.handler_group = eastl::string(ui->get_inspector_tether_handler_group().data());
+    after.pivot_group = eastl::string(ui->get_inspector_tether_pivot_group().data());
     after.secured_anchor_entity =
-        eastl::string(ui->get_inspector_leash_secured_anchor().data());
-    after.max_length = ui->get_inspector_leash_max_length();
-    after.locking_threshold = ui->get_inspector_leash_locking_threshold();
-    after.ribbon_width = ui->get_inspector_leash_ribbon_width();
-    after.color = Vec3(ui->get_inspector_leash_color_r(),
-                       ui->get_inspector_leash_color_g(),
-                       ui->get_inspector_leash_color_b());
-    after.fixed_height = ui->get_inspector_leash_fixed_height();
-    after.start_secured = ui->get_inspector_leash_start_secured();
-    sanitizeLeashComponent(after);
-    if (leashComponentsEqual(existing, after) && !m_inspector_leash_edit_open) {
+        eastl::string(ui->get_inspector_tether_secured_anchor().data());
+    after.max_length = ui->get_inspector_tether_max_length();
+    after.locking_threshold = ui->get_inspector_tether_locking_threshold();
+    after.ribbon_width = ui->get_inspector_tether_ribbon_width();
+    after.color = Vec3(ui->get_inspector_tether_color_r(),
+                       ui->get_inspector_tether_color_g(),
+                       ui->get_inspector_tether_color_b());
+    after.fixed_height = ui->get_inspector_tether_fixed_height();
+    after.start_secured = ui->get_inspector_tether_start_secured();
+    sanitizeTetherComponent(after);
+    if (tetherComponentsEqual(existing, after) && !m_inspector_tether_edit_open) {
       return;
     }
     if (!commit) {
-      if (!m_inspector_leash_edit_open) {
-        m_inspector_leash_edit_before = existing;
-        m_inspector_leash_edit_open = true;
+      if (!m_inspector_tether_edit_open) {
+        m_inspector_tether_edit_before = existing;
+        m_inspector_tether_edit_open = true;
       }
-      if (!leashComponentsEqual(existing, after)) {
-        scene->setLeash(entity_id, after);
+      if (!tetherComponentsEqual(existing, after)) {
+        scene->setTether(entity_id, after);
       }
       return;
     }
-    const LeashComponent command_before =
-        m_inspector_leash_edit_open ? m_inspector_leash_edit_before : existing;
-    m_inspector_leash_edit_open = false;
-    if (leashComponentsEqual(command_before, after)) {
+    const TetherComponent command_before =
+        m_inspector_tether_edit_open ? m_inspector_tether_edit_before : existing;
+    m_inspector_tether_edit_open = false;
+    if (tetherComponentsEqual(command_before, after)) {
       return;
     }
-    scene->setLeash(entity_id, after);
-    pushDocumentCommand(makeSetLeashComponentCommand(
+    scene->setTether(entity_id, after);
+    pushDocumentCommand(makeSetTetherComponentCommand(
         scene, entity_id, command_before, after, SelectionSnapshot{entity_id},
         SelectionSnapshot{entity_id}));
     if (services->editor_scene_edit) {
       services->editor_scene_edit->markDirty();
     }
-    syncInspectorLeashFromSelection();
+    syncInspectorTetherFromSelection();
   } catch (const std::exception& e) {
-    LOG_ERROR("[SlintSystem::applyInspectorLeash] {}", e.what());
+    LOG_ERROR("[SlintSystem::applyInspectorTether] {}", e.what());
   }
 }
 
@@ -7508,7 +7508,7 @@ void SlintSystem::applyInspectorAddUniqueAttachment(const eastl::string& kind_na
     syncInspectorSkeletonModifiersFromSelection();
     syncInspectorCameraFromSelection();
     syncInspectorCameraFollowFromSelection();
-    syncInspectorLeashFromSelection();
+    syncInspectorTetherFromSelection();
     syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
       syncInspectorEnvironmentFromSelection();
@@ -7725,7 +7725,7 @@ void SlintSystem::applyInspectorRemoveUniqueAttachment(const eastl::string& kind
     syncInspectorSkeletonModifiersFromSelection();
     syncInspectorCameraFromSelection();
     syncInspectorCameraFollowFromSelection();
-    syncInspectorLeashFromSelection();
+    syncInspectorTetherFromSelection();
     syncInspectorLightFromSelection();
       syncInspectorFogFromSelection();
       syncInspectorEnvironmentFromSelection();
@@ -11764,7 +11764,7 @@ void SlintSystem::syncNativeFloatingWindows(const DockLayoutModel& model) {
         snapshot.inspector_follow_look_height = main.get_inspector_follow_look_height();
         snapshot.inspector_follow_zoom_threshold =
             main.get_inspector_follow_zoom_threshold();
-        snapshot.inspector_follow_max_leash = main.get_inspector_follow_max_leash();
+        snapshot.inspector_follow_max_tether = main.get_inspector_follow_max_tether();
         snapshot.inspector_follow_close_share = main.get_inspector_follow_close_share();
         snapshot.inspector_follow_far_share = main.get_inspector_follow_far_share();
         snapshot.inspector_follow_pan_limit = main.get_inspector_follow_pan_limit();
@@ -11778,26 +11778,26 @@ void SlintSystem::syncNativeFloatingWindows(const DockLayoutModel& model) {
             main.get_inspector_follow_secondary_group().data();
         snapshot.inspector_camera_follow_expanded =
             main.get_inspector_camera_follow_expanded();
-        snapshot.inspector_has_leash = main.get_inspector_has_leash();
-        snapshot.inspector_leash_enabled = main.get_inspector_leash_enabled();
-        snapshot.inspector_leash_primary_group =
-            main.get_inspector_leash_primary_group().data();
-        snapshot.inspector_leash_handler_group =
-            main.get_inspector_leash_handler_group().data();
-        snapshot.inspector_leash_pivot_group =
-            main.get_inspector_leash_pivot_group().data();
-        snapshot.inspector_leash_secured_anchor =
-            main.get_inspector_leash_secured_anchor().data();
-        snapshot.inspector_leash_max_length = main.get_inspector_leash_max_length();
-        snapshot.inspector_leash_locking_threshold =
-            main.get_inspector_leash_locking_threshold();
-        snapshot.inspector_leash_ribbon_width = main.get_inspector_leash_ribbon_width();
-        snapshot.inspector_leash_color_r = main.get_inspector_leash_color_r();
-        snapshot.inspector_leash_color_g = main.get_inspector_leash_color_g();
-        snapshot.inspector_leash_color_b = main.get_inspector_leash_color_b();
-        snapshot.inspector_leash_fixed_height = main.get_inspector_leash_fixed_height();
-        snapshot.inspector_leash_start_secured = main.get_inspector_leash_start_secured();
-        snapshot.inspector_leash_expanded = main.get_inspector_leash_expanded();
+        snapshot.inspector_has_tether = main.get_inspector_has_tether();
+        snapshot.inspector_tether_enabled = main.get_inspector_tether_enabled();
+        snapshot.inspector_tether_primary_group =
+            main.get_inspector_tether_primary_group().data();
+        snapshot.inspector_tether_handler_group =
+            main.get_inspector_tether_handler_group().data();
+        snapshot.inspector_tether_pivot_group =
+            main.get_inspector_tether_pivot_group().data();
+        snapshot.inspector_tether_secured_anchor =
+            main.get_inspector_tether_secured_anchor().data();
+        snapshot.inspector_tether_max_length = main.get_inspector_tether_max_length();
+        snapshot.inspector_tether_locking_threshold =
+            main.get_inspector_tether_locking_threshold();
+        snapshot.inspector_tether_ribbon_width = main.get_inspector_tether_ribbon_width();
+        snapshot.inspector_tether_color_r = main.get_inspector_tether_color_r();
+        snapshot.inspector_tether_color_g = main.get_inspector_tether_color_g();
+        snapshot.inspector_tether_color_b = main.get_inspector_tether_color_b();
+        snapshot.inspector_tether_fixed_height = main.get_inspector_tether_fixed_height();
+        snapshot.inspector_tether_start_secured = main.get_inspector_tether_start_secured();
+        snapshot.inspector_tether_expanded = main.get_inspector_tether_expanded();
         snapshot.inspector_has_light = main.get_inspector_has_light();
         snapshot.inspector_light_type = main.get_inspector_light_type();
         snapshot.inspector_light_color_r = main.get_inspector_light_color_r();
@@ -12429,7 +12429,7 @@ void SlintSystem::wireNativeFloatingCallbacks() {
     main.set_inspector_follow_far_fov(back.inspector_follow_far_fov);
     main.set_inspector_follow_look_height(back.inspector_follow_look_height);
     main.set_inspector_follow_zoom_threshold(back.inspector_follow_zoom_threshold);
-    main.set_inspector_follow_max_leash(back.inspector_follow_max_leash);
+    main.set_inspector_follow_max_tether(back.inspector_follow_max_tether);
     main.set_inspector_follow_close_share(back.inspector_follow_close_share);
     main.set_inspector_follow_far_share(back.inspector_follow_far_share);
     main.set_inspector_follow_pan_limit(back.inspector_follow_pan_limit);
@@ -12440,23 +12440,23 @@ void SlintSystem::wireNativeFloatingCallbacks() {
         slint::SharedString(back.inspector_follow_primary_group.c_str()));
     main.set_inspector_follow_secondary_group(
         slint::SharedString(back.inspector_follow_secondary_group.c_str()));
-    main.set_inspector_leash_enabled(back.inspector_leash_enabled);
-    main.set_inspector_leash_primary_group(
-        slint::SharedString(back.inspector_leash_primary_group.c_str()));
-    main.set_inspector_leash_handler_group(
-        slint::SharedString(back.inspector_leash_handler_group.c_str()));
-    main.set_inspector_leash_pivot_group(
-        slint::SharedString(back.inspector_leash_pivot_group.c_str()));
-    main.set_inspector_leash_secured_anchor(
-        slint::SharedString(back.inspector_leash_secured_anchor.c_str()));
-    main.set_inspector_leash_max_length(back.inspector_leash_max_length);
-    main.set_inspector_leash_locking_threshold(back.inspector_leash_locking_threshold);
-    main.set_inspector_leash_ribbon_width(back.inspector_leash_ribbon_width);
-    main.set_inspector_leash_color_r(back.inspector_leash_color_r);
-    main.set_inspector_leash_color_g(back.inspector_leash_color_g);
-    main.set_inspector_leash_color_b(back.inspector_leash_color_b);
-    main.set_inspector_leash_fixed_height(back.inspector_leash_fixed_height);
-    main.set_inspector_leash_start_secured(back.inspector_leash_start_secured);
+    main.set_inspector_tether_enabled(back.inspector_tether_enabled);
+    main.set_inspector_tether_primary_group(
+        slint::SharedString(back.inspector_tether_primary_group.c_str()));
+    main.set_inspector_tether_handler_group(
+        slint::SharedString(back.inspector_tether_handler_group.c_str()));
+    main.set_inspector_tether_pivot_group(
+        slint::SharedString(back.inspector_tether_pivot_group.c_str()));
+    main.set_inspector_tether_secured_anchor(
+        slint::SharedString(back.inspector_tether_secured_anchor.c_str()));
+    main.set_inspector_tether_max_length(back.inspector_tether_max_length);
+    main.set_inspector_tether_locking_threshold(back.inspector_tether_locking_threshold);
+    main.set_inspector_tether_ribbon_width(back.inspector_tether_ribbon_width);
+    main.set_inspector_tether_color_r(back.inspector_tether_color_r);
+    main.set_inspector_tether_color_g(back.inspector_tether_color_g);
+    main.set_inspector_tether_color_b(back.inspector_tether_color_b);
+    main.set_inspector_tether_fixed_height(back.inspector_tether_fixed_height);
+    main.set_inspector_tether_start_secured(back.inspector_tether_start_secured);
     main.set_inspector_light_type(back.inspector_light_type);
     main.set_inspector_light_color_r(back.inspector_light_color_r);
     main.set_inspector_light_color_g(back.inspector_light_color_g);
@@ -12523,8 +12523,8 @@ void SlintSystem::wireNativeFloatingCallbacks() {
   callbacks.on_inspector_camera_follow_edited = [this](bool commit) {
     applyInspectorCameraFollow(commit);
   };
-  callbacks.on_inspector_leash_edited = [this](bool commit) {
-    applyInspectorLeash(commit);
+  callbacks.on_inspector_tether_edited = [this](bool commit) {
+    applyInspectorTether(commit);
   };
   callbacks.on_inspector_light_edited = [this](bool commit) { applyInspectorLight(commit); };
   callbacks.on_inspector_fog_edited = [this](bool commit) { applyInspectorFog(commit); };

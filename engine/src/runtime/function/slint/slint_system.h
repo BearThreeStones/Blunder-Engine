@@ -370,7 +370,7 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
   void applyInspectorLight(bool commit);
   void applyInspectorFog(bool commit);
   void applyInspectorEnvironment(bool commit);
-  void applyInspectorLeash(bool commit);
+  void applyInspectorTether(bool commit);
   void applyInspectorCollider(bool commit);
   void applyInspectorCharacterController(bool commit);
   void applyInspectorGroups();
@@ -437,7 +437,7 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
   void applyInspectorRemoveClipRow(int entry_index);
   void syncInspectorCameraFromSelection();
   void syncInspectorCameraFollowFromSelection();
-  void syncInspectorLeashFromSelection();
+  void syncInspectorTetherFromSelection();
   void syncInspectorLightFromSelection();
   void syncInspectorFogFromSelection();
   void syncInspectorEnvironmentFromSelection();
@@ -931,8 +931,8 @@ class BLUNDER_CORE_API SlintSystem final : public IEditorUiPresentation {
   CameraComponent m_inspector_camera_edit_before{};
   bool m_inspector_camera_follow_edit_open{false};
   CameraFollowComponent m_inspector_camera_follow_edit_before{};
-  bool m_inspector_leash_edit_open{false};
-  LeashComponent m_inspector_leash_edit_before{};
+  bool m_inspector_tether_edit_open{false};
+  TetherComponent m_inspector_tether_edit_before{};
   bool m_inspector_light_edit_open{false};
   LightComponent m_inspector_light_edit_before{};
   bool m_inspector_fog_edit_open{false};

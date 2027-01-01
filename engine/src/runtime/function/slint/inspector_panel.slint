@@ -225,7 +225,7 @@ export component InspectorPanel inherits Rectangle {
     in-out property <float> follow-far-fov: 38.0;
     in-out property <float> follow-look-height: 0.55;
     in-out property <float> follow-zoom-threshold: 2.0;
-    in-out property <float> follow-max-leash: 6.0;
+    in-out property <float> follow-max-tether: 6.0;
     in-out property <float> follow-close-share: 0.4;
     in-out property <float> follow-far-share: 1.2;
     in-out property <float> follow-pan-limit: 2.0;
@@ -237,22 +237,22 @@ export component InspectorPanel inherits Rectangle {
     in-out property <bool> camera-follow-expanded: true;
     callback camera-follow-edited(bool);
 
-    in property <bool> has-leash: false;
-    in-out property <bool> leash-enabled: true;
-    in-out property <string> leash-primary-group: "";
-    in-out property <string> leash-handler-group: "";
-    in-out property <string> leash-pivot-group: "";
-    in-out property <string> leash-secured-anchor: "";
-    in-out property <float> leash-max-length: 6.0;
-    in-out property <float> leash-locking-threshold: 4.5;
-    in-out property <float> leash-ribbon-width: 0.03;
-    in-out property <float> leash-color-r: 1.0;
-    in-out property <float> leash-color-g: 0.341333;
-    in-out property <float> leash-color-b: 0.24;
-    in-out property <float> leash-fixed-height: 0.35;
-    in-out property <bool> leash-start-secured: false;
-    in-out property <bool> leash-expanded: true;
-    callback leash-edited(bool);
+    in property <bool> has-tether: false;
+    in-out property <bool> tether-enabled: true;
+    in-out property <string> tether-primary-group: "";
+    in-out property <string> tether-handler-group: "";
+    in-out property <string> tether-pivot-group: "";
+    in-out property <string> tether-secured-anchor: "";
+    in-out property <float> tether-max-length: 6.0;
+    in-out property <float> tether-locking-threshold: 4.5;
+    in-out property <float> tether-ribbon-width: 0.03;
+    in-out property <float> tether-color-r: 1.0;
+    in-out property <float> tether-color-g: 0.341333;
+    in-out property <float> tether-color-b: 0.24;
+    in-out property <float> tether-fixed-height: 0.35;
+    in-out property <bool> tether-start-secured: false;
+    in-out property <bool> tether-expanded: true;
+    callback tether-edited(bool);
 
     in property <bool> has-light: false;
     in-out property <int> light-type: 0;
@@ -1373,9 +1373,9 @@ export component InspectorPanel inherits Rectangle {
                                             }
                                         }
                                     }
-                                    unique-leash-row := Rectangle {
+                                    unique-tether-row := Rectangle {
                                         height: 22px;
-                                        background: unique-leash-touch.has-hover && !root.has-leash ? EditorTheme.button-hover : transparent;
+                                        background: unique-tether-touch.has-hover && !root.has-tether ? EditorTheme.button-hover : transparent;
                                         border-radius: 2px;
                                         FlexboxLayout {
                                             flex-direction: row;
@@ -1388,24 +1388,24 @@ export component InspectorPanel inherits Rectangle {
                                             spacing: 6px;
                                             EditorIconInstance {
                                                 icon-size: 14px;
-                                                icon-color: root.has-leash ? EditorTheme.muted : EditorTheme.default-text;
+                                                icon-color: root.has-tether ? EditorTheme.muted : EditorTheme.default-text;
                                             }
                                             Text {
                                                 vertical-alignment: center;
-                                                text: "Leash";
-                                                color: root.has-leash ? EditorTheme.muted : EditorTheme.default-text;
+                                                text: "Tether";
+                                                color: root.has-tether ? EditorTheme.muted : EditorTheme.default-text;
                                                 font-size: 11px;
                                                 horizontal-stretch: 1;
                                                 overflow: elide;
                                             }
                                         }
-                                        unique-leash-touch := TouchArea {
+                                        unique-tether-touch := TouchArea {
                                             width: 100%;
                                             height: 100%;
-                                            mouse-cursor: root.has-leash ? default : pointer;
+                                            mouse-cursor: root.has-tether ? default : pointer;
                                             clicked => {
-                                                if !root.has-leash {
-                                                    root.add-unique-attachment("Leash");
+                                                if !root.has-tether {
+                                                    root.add-unique-attachment("Tether");
                                                     add-menu-popup.close();
                                                 }
                                             }
@@ -2550,8 +2550,8 @@ export component InspectorPanel inherits Rectangle {
                             committed => { root.camera-follow-edited(true); }
                         }
                         InspectorScalarRow {
-                            label: "Max Leash";
-                            value <=> root.follow-max-leash;
+                            label: "Max Tether";
+                            value <=> root.follow-max-tether;
                             reset-value: 6.0;
                             live-edited => { root.camera-follow-edited(false); }
                             committed => { root.camera-follow-edited(true); }
@@ -2625,37 +2625,37 @@ export component InspectorPanel inherits Rectangle {
                     }
                 }
 
-                if root.has-leash: Rectangle { background: EditorTheme.hairline; height: 1px; }
+                if root.has-tether: Rectangle { background: EditorTheme.hairline; height: 1px; }
 
-                if root.has-leash: EditorFoldout {
-                    title: "Leash";
+                if root.has-tether: EditorFoldout {
+                    title: "Tether";
                     icon: EditorGlyphs.space-local;
-                    expanded <=> root.leash-expanded;
+                    expanded <=> root.tether-expanded;
                     EditorButton {
                         text: "Remove";
-                        clicked => { root.remove-unique-attachment("Leash"); }
+                        clicked => { root.remove-unique-attachment("Tether"); }
                     }
                 }
 
-                if root.has-leash && root.leash-expanded: FlexboxLayout {
+                if root.has-tether && root.tether-expanded: FlexboxLayout {
                     flex-direction: column;
                     flex-wrap: no-wrap;
                     alignment: stretch;
                     spacing: 6px;
-                    if root.has-selection && !root.multi-edit-visible && root.has-leash: FlexboxLayout {
+                    if root.has-selection && !root.multi-edit-visible && root.has-tether: FlexboxLayout {
                         flex-direction: column;
                         flex-wrap: no-wrap;
                         alignment: stretch;
                         spacing: 6px;
                         EditorToggle {
                             text: "Enabled";
-                            checked: root.leash-enabled;
-                            toggled => { root.leash-enabled = self.checked; root.leash-edited(true); }
+                            checked: root.tether-enabled;
+                            toggled => { root.tether-enabled = self.checked; root.tether-edited(true); }
                         }
                         EditorToggle {
                             text: "Start Secured";
-                            checked: root.leash-start-secured;
-                            toggled => { root.leash-start-secured = self.checked; root.leash-edited(true); }
+                            checked: root.tether-start-secured;
+                            toggled => { root.tether-start-secured = self.checked; root.tether-edited(true); }
                         }
                         FlexboxLayout {
                             flex-direction: row;
@@ -2665,9 +2665,9 @@ export component InspectorPanel inherits Rectangle {
                             Text { text: "Primary Group"; color: EditorTheme.muted; font-size: 11px; width: 96px; vertical-alignment: center; }
                             EditorCompactField {
                                 horizontal-stretch: 1;
-                                text: root.leash-primary-group;
-                                accepted => { root.leash-primary-group = self.text; root.leash-edited(true); }
-                                changed has-focus => { if (!self.has-focus) { root.leash-primary-group = self.text; root.leash-edited(true); } }
+                                text: root.tether-primary-group;
+                                accepted => { root.tether-primary-group = self.text; root.tether-edited(true); }
+                                changed has-focus => { if (!self.has-focus) { root.tether-primary-group = self.text; root.tether-edited(true); } }
                             }
                         }
                         FlexboxLayout {
@@ -2678,9 +2678,9 @@ export component InspectorPanel inherits Rectangle {
                             Text { text: "Handler Group"; color: EditorTheme.muted; font-size: 11px; width: 96px; vertical-alignment: center; }
                             EditorCompactField {
                                 horizontal-stretch: 1;
-                                text: root.leash-handler-group;
-                                accepted => { root.leash-handler-group = self.text; root.leash-edited(true); }
-                                changed has-focus => { if (!self.has-focus) { root.leash-handler-group = self.text; root.leash-edited(true); } }
+                                text: root.tether-handler-group;
+                                accepted => { root.tether-handler-group = self.text; root.tether-edited(true); }
+                                changed has-focus => { if (!self.has-focus) { root.tether-handler-group = self.text; root.tether-edited(true); } }
                             }
                         }
                         FlexboxLayout {
@@ -2691,9 +2691,9 @@ export component InspectorPanel inherits Rectangle {
                             Text { text: "Pivot Group"; color: EditorTheme.muted; font-size: 11px; width: 96px; vertical-alignment: center; }
                             EditorCompactField {
                                 horizontal-stretch: 1;
-                                text: root.leash-pivot-group;
-                                accepted => { root.leash-pivot-group = self.text; root.leash-edited(true); }
-                                changed has-focus => { if (!self.has-focus) { root.leash-pivot-group = self.text; root.leash-edited(true); } }
+                                text: root.tether-pivot-group;
+                                accepted => { root.tether-pivot-group = self.text; root.tether-edited(true); }
+                                changed has-focus => { if (!self.has-focus) { root.tether-pivot-group = self.text; root.tether-edited(true); } }
                             }
                         }
                         FlexboxLayout {
@@ -2704,55 +2704,55 @@ export component InspectorPanel inherits Rectangle {
                             Text { text: "Secured Anchor"; color: EditorTheme.muted; font-size: 11px; width: 96px; vertical-alignment: center; }
                             EditorCompactField {
                                 horizontal-stretch: 1;
-                                text: root.leash-secured-anchor;
-                                accepted => { root.leash-secured-anchor = self.text; root.leash-edited(true); }
-                                changed has-focus => { if (!self.has-focus) { root.leash-secured-anchor = self.text; root.leash-edited(true); } }
+                                text: root.tether-secured-anchor;
+                                accepted => { root.tether-secured-anchor = self.text; root.tether-edited(true); }
+                                changed has-focus => { if (!self.has-focus) { root.tether-secured-anchor = self.text; root.tether-edited(true); } }
                             }
                         }
                         InspectorScalarRow {
                             label: "Max Length";
-                            value <=> root.leash-max-length;
+                            value <=> root.tether-max-length;
                             reset-value: 6.0;
-                            live-edited => { root.leash-edited(false); }
-                            committed => { root.leash-edited(true); }
+                            live-edited => { root.tether-edited(false); }
+                            committed => { root.tether-edited(true); }
                         }
                         InspectorScalarRow {
                             label: "Lock Thresh";
-                            value <=> root.leash-locking-threshold;
+                            value <=> root.tether-locking-threshold;
                             reset-value: 4.5;
-                            live-edited => { root.leash-edited(false); }
-                            committed => { root.leash-edited(true); }
+                            live-edited => { root.tether-edited(false); }
+                            committed => { root.tether-edited(true); }
                         }
                         InspectorScalarRow {
                             label: "Ribbon Width";
-                            value <=> root.leash-ribbon-width;
+                            value <=> root.tether-ribbon-width;
                             reset-value: 0.03;
-                            live-edited => { root.leash-edited(false); }
-                            committed => { root.leash-edited(true); }
+                            live-edited => { root.tether-edited(false); }
+                            committed => { root.tether-edited(true); }
                         }
                         InspectorScalarRow {
                             label: "Fixed Height";
-                            value <=> root.leash-fixed-height;
+                            value <=> root.tether-fixed-height;
                             reset-value: 0.35;
-                            live-edited => { root.leash-edited(false); }
-                            committed => { root.leash-edited(true); }
+                            live-edited => { root.tether-edited(false); }
+                            committed => { root.tether-edited(true); }
                         }
-                        leash-color-cell := InspectorColorCell {
+                        tether-color-cell := InspectorColorCell {
                             label: "Color";
-                            r <=> root.leash-color-r;
-                            g <=> root.leash-color-g;
-                            b <=> root.leash-color-b;
+                            r <=> root.tether-color-r;
+                            g <=> root.tether-color-g;
+                            b <=> root.tether-color-b;
                             enable-reset: true;
                             reset-r: 1.0;
                             reset-g: 0.341333;
                             reset-b: 0.24;
                             live-edited => {
-                                root.leash-color-r = leash-color-cell.r;
-                                root.leash-color-g = leash-color-cell.g;
-                                root.leash-color-b = leash-color-cell.b;
-                                root.leash-edited(false);
+                                root.tether-color-r = tether-color-cell.r;
+                                root.tether-color-g = tether-color-cell.g;
+                                root.tether-color-b = tether-color-cell.b;
+                                root.tether-edited(false);
                             }
-                            committed => { root.leash-edited(true); }
+                            committed => { root.tether-edited(true); }
                             hex-entered(t) => { root.color-hex-entered(10, t); }
                         }
                     }

@@ -118,7 +118,7 @@ bool entityOrAncestorInGroup(const SceneInstance& scene, EntityId id,
 bool entityOrAncestorIsDynamic(const SceneInstance& scene, EntityId id) {
   EntityId cursor = id;
   for (int depth = 0; depth < 32 && isValid(cursor); ++depth) {
-    // Leash motion lives in managed LeashSim, not a scene component.
+    // Tether motion lives in managed gameplay, not a scene component.
     if (scene.getCharacterController(cursor) != nullptr) {
       return true;
     }

@@ -329,6 +329,92 @@ void deleteAndCreateDoesNotReuseOldSpans() {
   }
 }
 
+/// Legacy "leash" spans stay byte-identical when unmodified, and patch
+/// in-place without appending a duplicate "tether" key when edited.
+void legacyLeashSpanPatchingPreservesKeyAndUnmodifiedBytes() {
+  using namespace Blunder;
+  ensureLogger();
+  const char* original =
+      "{\n"
+      "  \"type\": \"Scene\",\n"
+      "  \"note\": \"KEEP_LEGACY_HEADER\",\n"
+      "  \"entities\": [\n"
+      "    {\n"
+      "      \"name\": \"LegacyTether\",\n"
+      "      \"position\": [0, 0, 0],\n"
+      "      \"rotation\": [0, 0, 0],\n"
+      "      \"rotationMode\": \"euler_degrees\",\n"
+      "      \"leash\": {\n"
+      "        \"enabled\": true,\n"
+      "        \"primaryGroup\": \"Hero\",\n"
+      "        \"maxLength\": 6\n"
+      "      }\n"
+      "    },\n"
+      "    {\n"
+      "      \"name\": \"Sibling\",\n"
+      "      \"position\": [1, 2, 3],\n"
+      "      \"tag\": \"KEEP_SIBLING_SPAN\"\n"
+      "    }\n"
+      "  ]\n"
+      "}\n";
+
+  auto document = eastl::make_shared<SceneDocument>();
+  expect_true("legacy tether fixture indexes",
+              document->open(eastl::string(original)));
+
+  Scene scene;
+  expect_true("legacy tether fixture parses",
+              SceneSerializer::deserialize(document->text(), scene));
+  expect_true("legacy tether loaded",
+              scene.getEntities().size() == 2 &&
+                  scene.getEntities()[0].has_tether &&
+                  float_near(scene.getEntities()[0].tether.max_length, 6.0f));
+
+  SceneInstance world;
+  expect_true("legacy tether instantiates", world.instantiate(scene));
+  world.setSceneDocument(document);
+
+  // Unmodified save keeps exact original bytes including legacy "leash".
+  eastl::string unchanged;
+  expect_true("unmodified legacy write succeeds",
+              SceneSerializer::writeInstance(world, eastl::string(), unchanged));
+  expect_text("unmodified legacy save is byte-identical",
+              std::string(unchanged.c_str(), unchanged.size()),
+              std::string(original));
+
+  // Editing tether patches the legacy "leash" value span in-place.
+  const EntityId id = world.findEntityByName("LegacyTether");
+  expect_true("legacy tether entity found", isValid(id));
+  TetherComponent* tether = world.getTether(id);
+  expect_true("live tether component present", tether != nullptr);
+  if (tether != nullptr) {
+    tether->max_length = 9.25f;
+    tether->handler_group = "Guide";
+  }
+
+  eastl::string patched;
+  expect_true("edited legacy write succeeds",
+              SceneSerializer::writeInstance(world, eastl::string(), patched));
+  const std::string patched_str(patched.c_str(), patched.size());
+  expect_true("header span untouched",
+              patched_str.find("KEEP_LEGACY_HEADER") != std::string::npos);
+  expect_true("sibling span untouched",
+              patched_str.find("KEEP_SIBLING_SPAN") != std::string::npos);
+  expect_true("no duplicate tether key inserted",
+              patched_str.find("\"tether\"") == std::string::npos);
+  expect_true("legacy leash key patched in-place",
+              patched_str.find("\"leash\"") != std::string::npos);
+
+  Scene reloaded;
+  expect_true("patched legacy scene deserializes",
+              SceneSerializer::deserialize(patched, reloaded));
+  expect_true("patched tether values restored",
+              reloaded.getEntities().size() == 2 &&
+                  reloaded.getEntities()[0].has_tether &&
+                  float_near(reloaded.getEntities()[0].tether.max_length, 9.25f) &&
+                  reloaded.getEntities()[0].tether.handler_group == "Guide");
+}
+
 }  // namespace
 
 int main() {
@@ -344,6 +430,9 @@ int main() {
   std::fprintf(stderr, "scene_index_test: structural\n");
   std::fflush(stderr);
   deleteAndCreateDoesNotReuseOldSpans();
+  std::fprintf(stderr, "scene_index_test: legacy-tether\n");
+  std::fflush(stderr);
+  legacyLeashSpanPatchingPreservesKeyAndUnmodifiedBytes();
   if (g_failures != 0) {
     std::fprintf(stderr, "scene_index_test: %d failure(s)\n", g_failures);
     std::fflush(stderr);

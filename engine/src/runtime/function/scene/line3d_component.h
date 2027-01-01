@@ -6,7 +6,7 @@
 
 namespace Blunder {
 
-/// Generic polyline. Not a leash, a path, or a follower. The game sets the
+/// Generic polyline. Not a tether, a path, or a follower. The game sets the
 /// points. The engine draws the line when it is visible.
 struct Line3DComponent final {
   bool visible{true};

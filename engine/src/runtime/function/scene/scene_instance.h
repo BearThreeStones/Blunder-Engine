@@ -17,7 +17,7 @@
 #include "runtime/function/scene/entity.h"
 #include "runtime/function/scene/camera_component.h"
 #include "runtime/function/scene/camera_follow_component.h"
-#include "runtime/function/scene/leash_component.h"
+#include "runtime/function/scene/tether_component.h"
 #include "runtime/function/scene/line3d_component.h"
 #include "runtime/function/scene/character_controller_component.h"
 #include "runtime/function/scene/collider_component.h"
@@ -321,17 +321,17 @@ class BLUNDER_CORE_API SceneInstance final : public IEntityStore {
         });
   }
 
-  void setLeash(EntityId id, LeashComponent leash);
-  const LeashComponent* getLeash(EntityId id) const;
-  LeashComponent* getLeash(EntityId id);
-  void clearLeash(EntityId id);
+  void setTether(EntityId id, TetherComponent tether);
+  const TetherComponent* getTether(EntityId id) const;
+  TetherComponent* getTether(EntityId id);
+  void clearTether(EntityId id);
   template <typename Fn>
-  void forEachLeash(const Fn& fn) const {
-    m_leashes.forEach([&](EntityId id, const LeashComponent& leash) {
+  void forEachTether(const Fn& fn) const {
+    m_tethers.forEach([&](EntityId id, const TetherComponent& tether) {
       if (isTombstoned(id)) {
         return;
       }
-      fn(id, leash);
+      fn(id, tether);
     });
   }
 
@@ -635,7 +635,7 @@ class BLUNDER_CORE_API SceneInstance final : public IEntityStore {
   uint32_t m_pending_mesh_renderer_count{0};
   ComponentPool<CameraComponent> m_cameras;
   ComponentPool<CameraFollowComponent> m_camera_follows;
-  ComponentPool<LeashComponent> m_leashes;
+  ComponentPool<TetherComponent> m_tethers;
   ComponentPool<LightComponent> m_lights;
   ComponentPool<FogComponent> m_fogs;
   ComponentPool<ColliderComponent> m_colliders;

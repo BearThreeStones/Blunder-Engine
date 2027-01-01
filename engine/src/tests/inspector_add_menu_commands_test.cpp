@@ -432,6 +432,78 @@ int main() {
                     scene.getCharacterController(id) != nullptr);
   }
 
+  {
+    InspectorUniqueKind parsed_kind = InspectorUniqueKind::Camera;
+    expect_true("parse Tether kind",
+                parseInspectorUniqueKind("Tether", parsed_kind) &&
+                    parsed_kind == InspectorUniqueKind::Tether);
+    parsed_kind = InspectorUniqueKind::Camera;
+    expect_true("parse legacy Leash kind alias",
+                parseInspectorUniqueKind("Leash", parsed_kind) &&
+                    parsed_kind == InspectorUniqueKind::Tether);
+
+    SceneInstance scene;
+    const EntityId id = scene.createEntity(
+        "TetherHost", Vec3(0, 0, 0), glm::identity<Quat>(), Vec3(1));
+    InspectorUniqueAddResult result =
+        applyInspectorUniqueAdd(nullptr, scene, id, InspectorUniqueKind::Tether);
+    expect_true("tether created", result.created_tether);
+    expect_true("tether present", scene.getTether(id) != nullptr);
+    expect_true("tether created no object", scene.findBoundObject(id) == nullptr);
+    expect_true("tether unique already-present",
+                applyInspectorUniqueAdd(nullptr, scene, id,
+                                        InspectorUniqueKind::Tether)
+                    .already_present);
+
+    DocumentHistory history;
+    history.push(makeAddUniqueAttachmentCommand(
+        &scene, nullptr, id, InspectorUniqueKind::Tether, result,
+        SelectionSnapshot{id}, SelectionSnapshot{id}));
+    expect_true("undo add tether", history.undo());
+    expect_true("tether removed", scene.getTether(id) == nullptr);
+    expect_true("redo add tether", history.redo());
+    expect_true("tether restored", scene.getTether(id) != nullptr);
+
+    const TetherComponent before = *scene.getTether(id);
+    TetherComponent after = before;
+    after.primary_group = "Runner";
+    after.handler_group = "Follower";
+    after.max_length = 8.0f;
+    after.locking_threshold = 5.0f;
+    after.start_secured = true;
+    scene.setTether(id, after);
+    history.push(makeSetTetherComponentCommand(
+        &scene, id, before, after, SelectionSnapshot{id}, SelectionSnapshot{id}));
+    expect_true("undo tether edit",
+                history.undo() && scene.getTether(id) != nullptr &&
+                    scene.getTether(id)->primary_group.empty() &&
+                    float_near(scene.getTether(id)->max_length, 6.0f));
+    expect_true("redo tether edit",
+                history.redo() && scene.getTether(id) != nullptr &&
+                    scene.getTether(id)->primary_group == "Runner" &&
+                    scene.getTether(id)->handler_group == "Follower" &&
+                    float_near(scene.getTether(id)->max_length, 8.0f) &&
+                    scene.getTether(id)->start_secured);
+
+    InspectorUniqueRemoveSnapshot remove_snap{};
+    expect_true("remove tether",
+                applyInspectorUniqueRemove(nullptr, scene, id,
+                                           InspectorUniqueKind::Tether,
+                                           remove_snap));
+    expect_true("tether gone after remove", scene.getTether(id) == nullptr);
+    history.push(makeRemoveUniqueAttachmentCommand(
+        &scene, nullptr, id, InspectorUniqueKind::Tether,
+        eastl::move(remove_snap), SelectionSnapshot{id},
+        SelectionSnapshot{id}));
+    expect_true("undo remove tether",
+                history.undo() && scene.getTether(id) != nullptr &&
+                    scene.getTether(id)->primary_group == "Runner" &&
+                    float_near(scene.getTether(id)->max_length, 8.0f) &&
+                    scene.getTether(id)->start_secured);
+    expect_true("redo remove tether",
+                history.redo() && scene.getTether(id) == nullptr);
+  }
+
   ObjectDB::clear();
   g_runtime_global_context.m_logger_system.reset();
   if (g_failures != 0) {

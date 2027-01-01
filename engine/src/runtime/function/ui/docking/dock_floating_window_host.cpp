@@ -553,7 +553,7 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
       ui.set_inspector_follow_far_fov(snapshot.inspector_follow_far_fov);
       ui.set_inspector_follow_look_height(snapshot.inspector_follow_look_height);
       ui.set_inspector_follow_zoom_threshold(snapshot.inspector_follow_zoom_threshold);
-      ui.set_inspector_follow_max_leash(snapshot.inspector_follow_max_leash);
+      ui.set_inspector_follow_max_tether(snapshot.inspector_follow_max_tether);
       ui.set_inspector_follow_close_share(snapshot.inspector_follow_close_share);
       ui.set_inspector_follow_far_share(snapshot.inspector_follow_far_share);
       ui.set_inspector_follow_pan_limit(snapshot.inspector_follow_pan_limit);
@@ -565,25 +565,25 @@ void DockFloatingWindowHost::applySnapshotToEntry(FloatEntry& entry,
       ui.set_inspector_follow_secondary_group(
           toSharedString(snapshot.inspector_follow_secondary_group));
       ui.set_inspector_camera_follow_expanded(snapshot.inspector_camera_follow_expanded);
-      ui.set_inspector_has_leash(snapshot.inspector_has_leash);
-      ui.set_inspector_leash_enabled(snapshot.inspector_leash_enabled);
-      ui.set_inspector_leash_primary_group(
-          toSharedString(snapshot.inspector_leash_primary_group));
-      ui.set_inspector_leash_handler_group(
-          toSharedString(snapshot.inspector_leash_handler_group));
-      ui.set_inspector_leash_pivot_group(
-          toSharedString(snapshot.inspector_leash_pivot_group));
-      ui.set_inspector_leash_secured_anchor(
-          toSharedString(snapshot.inspector_leash_secured_anchor));
-      ui.set_inspector_leash_max_length(snapshot.inspector_leash_max_length);
-      ui.set_inspector_leash_locking_threshold(snapshot.inspector_leash_locking_threshold);
-      ui.set_inspector_leash_ribbon_width(snapshot.inspector_leash_ribbon_width);
-      ui.set_inspector_leash_color_r(snapshot.inspector_leash_color_r);
-      ui.set_inspector_leash_color_g(snapshot.inspector_leash_color_g);
-      ui.set_inspector_leash_color_b(snapshot.inspector_leash_color_b);
-      ui.set_inspector_leash_fixed_height(snapshot.inspector_leash_fixed_height);
-      ui.set_inspector_leash_start_secured(snapshot.inspector_leash_start_secured);
-      ui.set_inspector_leash_expanded(snapshot.inspector_leash_expanded);
+      ui.set_inspector_has_tether(snapshot.inspector_has_tether);
+      ui.set_inspector_tether_enabled(snapshot.inspector_tether_enabled);
+      ui.set_inspector_tether_primary_group(
+          toSharedString(snapshot.inspector_tether_primary_group));
+      ui.set_inspector_tether_handler_group(
+          toSharedString(snapshot.inspector_tether_handler_group));
+      ui.set_inspector_tether_pivot_group(
+          toSharedString(snapshot.inspector_tether_pivot_group));
+      ui.set_inspector_tether_secured_anchor(
+          toSharedString(snapshot.inspector_tether_secured_anchor));
+      ui.set_inspector_tether_max_length(snapshot.inspector_tether_max_length);
+      ui.set_inspector_tether_locking_threshold(snapshot.inspector_tether_locking_threshold);
+      ui.set_inspector_tether_ribbon_width(snapshot.inspector_tether_ribbon_width);
+      ui.set_inspector_tether_color_r(snapshot.inspector_tether_color_r);
+      ui.set_inspector_tether_color_g(snapshot.inspector_tether_color_g);
+      ui.set_inspector_tether_color_b(snapshot.inspector_tether_color_b);
+      ui.set_inspector_tether_fixed_height(snapshot.inspector_tether_fixed_height);
+      ui.set_inspector_tether_start_secured(snapshot.inspector_tether_start_secured);
+      ui.set_inspector_tether_expanded(snapshot.inspector_tether_expanded);
       ui.set_inspector_has_light(snapshot.inspector_has_light);
       ui.set_inspector_light_type(snapshot.inspector_light_type);
       ui.set_inspector_light_color_r(snapshot.inspector_light_color_r);
@@ -1334,7 +1334,7 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
       back.inspector_follow_far_fov = ui.get_inspector_follow_far_fov();
       back.inspector_follow_look_height = ui.get_inspector_follow_look_height();
       back.inspector_follow_zoom_threshold = ui.get_inspector_follow_zoom_threshold();
-      back.inspector_follow_max_leash = ui.get_inspector_follow_max_leash();
+      back.inspector_follow_max_tether = ui.get_inspector_follow_max_tether();
       back.inspector_follow_close_share = ui.get_inspector_follow_close_share();
       back.inspector_follow_far_share = ui.get_inspector_follow_far_share();
       back.inspector_follow_pan_limit = ui.get_inspector_follow_pan_limit();
@@ -1344,20 +1344,20 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
       back.inspector_follow_primary_group = ui.get_inspector_follow_primary_group().data();
       back.inspector_follow_secondary_group =
           ui.get_inspector_follow_secondary_group().data();
-      back.inspector_has_leash = ui.get_inspector_has_leash();
-      back.inspector_leash_enabled = ui.get_inspector_leash_enabled();
-      back.inspector_leash_primary_group = ui.get_inspector_leash_primary_group().data();
-      back.inspector_leash_handler_group = ui.get_inspector_leash_handler_group().data();
-      back.inspector_leash_pivot_group = ui.get_inspector_leash_pivot_group().data();
-      back.inspector_leash_secured_anchor = ui.get_inspector_leash_secured_anchor().data();
-      back.inspector_leash_max_length = ui.get_inspector_leash_max_length();
-      back.inspector_leash_locking_threshold = ui.get_inspector_leash_locking_threshold();
-      back.inspector_leash_ribbon_width = ui.get_inspector_leash_ribbon_width();
-      back.inspector_leash_color_r = ui.get_inspector_leash_color_r();
-      back.inspector_leash_color_g = ui.get_inspector_leash_color_g();
-      back.inspector_leash_color_b = ui.get_inspector_leash_color_b();
-      back.inspector_leash_fixed_height = ui.get_inspector_leash_fixed_height();
-      back.inspector_leash_start_secured = ui.get_inspector_leash_start_secured();
+      back.inspector_has_tether = ui.get_inspector_has_tether();
+      back.inspector_tether_enabled = ui.get_inspector_tether_enabled();
+      back.inspector_tether_primary_group = ui.get_inspector_tether_primary_group().data();
+      back.inspector_tether_handler_group = ui.get_inspector_tether_handler_group().data();
+      back.inspector_tether_pivot_group = ui.get_inspector_tether_pivot_group().data();
+      back.inspector_tether_secured_anchor = ui.get_inspector_tether_secured_anchor().data();
+      back.inspector_tether_max_length = ui.get_inspector_tether_max_length();
+      back.inspector_tether_locking_threshold = ui.get_inspector_tether_locking_threshold();
+      back.inspector_tether_ribbon_width = ui.get_inspector_tether_ribbon_width();
+      back.inspector_tether_color_r = ui.get_inspector_tether_color_r();
+      back.inspector_tether_color_g = ui.get_inspector_tether_color_g();
+      back.inspector_tether_color_b = ui.get_inspector_tether_color_b();
+      back.inspector_tether_fixed_height = ui.get_inspector_tether_fixed_height();
+      back.inspector_tether_start_secured = ui.get_inspector_tether_start_secured();
       back.inspector_has_light = ui.get_inspector_has_light();
       back.inspector_light_type = ui.get_inspector_light_type();
       back.inspector_light_color_r = ui.get_inspector_light_color_r();
@@ -1440,12 +1440,12 @@ void DockFloatingWindowHost::createEntry(const std::shared_ptr<DockNode>& node,
             m_callbacks.on_inspector_camera_follow_edited(commit);
           }
         });
-    component->on_inspector_leash_edited([this, weak_ui, syncInspectorBack](bool commit) {
+    component->on_inspector_tether_edited([this, weak_ui, syncInspectorBack](bool commit) {
       if (auto locked = weak_ui.lock()) {
         syncInspectorBack(*(*locked));
       }
-      if (m_callbacks.on_inspector_leash_edited) {
-        m_callbacks.on_inspector_leash_edited(commit);
+      if (m_callbacks.on_inspector_tether_edited) {
+        m_callbacks.on_inspector_tether_edited(commit);
       }
     });
     component->on_inspector_light_edited([this, weak_ui, syncInspectorBack](bool commit) {
