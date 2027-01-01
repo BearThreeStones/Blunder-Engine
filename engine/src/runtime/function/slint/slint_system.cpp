@@ -7495,7 +7495,8 @@ void SlintSystem::applyInspectorAddUniqueAttachment(const eastl::string& kind_na
     const bool created_anything =
         result.created_object || result.created_skeleton || result.created_player ||
         result.created_tree || result.created_camera ||
-        result.created_camera_follow || result.created_light ||
+        result.created_camera_follow || result.created_tether ||
+        result.created_light ||
         result.created_fog || result.created_environment ||
         result.created_collider || result.created_character_controller;
     if (!created_anything) {
