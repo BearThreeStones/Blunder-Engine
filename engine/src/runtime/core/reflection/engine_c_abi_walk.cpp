@@ -47,7 +47,7 @@ int blunder_walk_submit(const BlunderWalkDrive* drive) {
   next.walk_match = drive->walk_match;
   next.run_factor = drive->run_factor;
   next.move_gate = drive->move_gate;
-  next.leash_max = drive->leash_max;
+  next.tether_max = drive->tether_max;
   next.sag_gone = drive->sag_gone;
   next.spring_power = drive->spring_power;
   next.kid_walk = drive->kid_walk;
@@ -62,7 +62,7 @@ int blunder_walk_submit(const BlunderWalkDrive* drive) {
   next.camera_close = drive->camera_close;
   next.camera_far = drive->camera_far;
   next.camera_zoom_near = drive->camera_zoom_near;
-  next.camera_leash_max = drive->camera_leash_max;
+  next.camera_tether_max = drive->camera_tether_max;
   next.pose = drive->pose;
   next.ice = drive->ice;
   next.stick_x = drive->stick_x;

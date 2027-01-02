@@ -1041,11 +1041,8 @@ bool parseCameraFollowObject(const char* object_start, const char* object_end,
                   out_follow.look_height);
   parseFloatField(object_start, object_end, "\"zoomOutThreshold\"",
                   out_follow.zoom_out_threshold);
-  if (!parseFloatField(object_start, object_end, "\"maxTetherLength\"",
-                       out_follow.max_tether_length)) {
-    parseFloatField(object_start, object_end, "\"maxLeashLength\"",
-                    out_follow.max_tether_length);
-  }
+  parseFloatField(object_start, object_end, "\"maxTetherLength\"",
+                  out_follow.max_tether_length);
   parseFloatField(object_start, object_end, "\"closeShare\"",
                   out_follow.close_share);
   parseFloatField(object_start, object_end, "\"farShare\"",
@@ -1072,10 +1069,6 @@ bool parseTetherObject(const char* object_start, const char* object_end,
   parseBoolField(object_start, object_end, "\"enabled\"", out_tether.enabled);
   parseStringField(object_start, object_end, "\"primaryGroup\"",
                    out_tether.primary_group);
-  if (out_tether.primary_group.empty()) {
-    parseStringField(object_start, object_end, "\"dogGroup\"",
-                     out_tether.primary_group);
-  }
   parseStringField(object_start, object_end, "\"handlerGroup\"",
                    out_tether.handler_group);
   parseStringField(object_start, object_end, "\"pivotGroup\"",
@@ -1467,10 +1460,6 @@ bool parseEntityObject(const char* object_start, const char* object_end,
   const char* tether_end = nullptr;
   const char* tether_content =
       findObjectAfterKeyBounded(object_start, object_end, "\"tether\"", &tether_end);
-  if (tether_content == nullptr) {
-    tether_content = findObjectAfterKeyBounded(object_start, object_end,
-                                               "\"leash\"", &tether_end);
-  }
   if (tether_content != nullptr) {
     out_entity.has_tether = true;
     if (!parseTetherObject(tether_content, tether_end, out_entity.tether)) {
@@ -2977,12 +2966,10 @@ bool patchRotationField(const SceneDocument& doc, size_t entity_index,
   return true;
 }
 
-bool syncCanonFieldWithAlias(const SceneDocument& doc, size_t entity_index,
-                             const SceneEntityIndex& entity, const char* key,
-                             const char* legacy_key,
-                             const eastl::string& file_canon,
-                             const eastl::string& live_canon,
-                             eastl::vector<SceneTextEdit>& edits) {
+bool syncCanonField(const SceneDocument& doc, size_t entity_index,
+                    const SceneEntityIndex& entity, const char* key,
+                    const eastl::string& file_canon, const eastl::string& live_canon,
+                    eastl::vector<SceneTextEdit>& edits) {
   if (file_canon == live_canon) {
     return true;
   }
@@ -2990,9 +2977,6 @@ bool syncCanonFieldWithAlias(const SceneDocument& doc, size_t entity_index,
     return false;
   }
   const SceneFieldSpan* span = doc.findField(entity_index, key);
-  if (span == nullptr && legacy_key != nullptr) {
-    span = doc.findField(entity_index, legacy_key);
-  }
   if (span != nullptr) {
     eastl::string quoted("\"");
     quoted.append(key);
@@ -3009,14 +2993,6 @@ bool syncCanonFieldWithAlias(const SceneDocument& doc, size_t entity_index,
   }
   pushEdit(edits, entity.object_end - 1, entity.object_end - 1, live_canon);
   return true;
-}
-
-bool syncCanonField(const SceneDocument& doc, size_t entity_index,
-                    const SceneEntityIndex& entity, const char* key,
-                    const eastl::string& file_canon, const eastl::string& live_canon,
-                    eastl::vector<SceneTextEdit>& edits) {
-  return syncCanonFieldWithAlias(doc, entity_index, entity, key, nullptr,
-                                 file_canon, live_canon, edits);
 }
 
 eastl::string cameraCanon(const SceneEntityDefinition& entity) {
@@ -3267,9 +3243,8 @@ bool writeIndexedScene(const SceneInstance& world, const SceneDocument& doc,
                         edits) ||
         !syncCanonField(doc, i, index, "cameraFollow", cameraFollowCanon(file_def),
                         cameraFollowCanon(live), edits) ||
-        !syncCanonFieldWithAlias(doc, i, index, "tether", "leash",
-                                 tetherCanon(file_def), tetherCanon(live),
-                                 edits) ||
+        !syncCanonField(doc, i, index, "tether", tetherCanon(file_def),
+                        tetherCanon(live), edits) ||
         !syncCanonField(doc, i, index, "light", lightCanon(file_def), lightCanon(live),
                         edits) ||
         !syncCanonField(doc, i, index, "fog", fogCanon(file_def), fogCanon(live), edits) ||

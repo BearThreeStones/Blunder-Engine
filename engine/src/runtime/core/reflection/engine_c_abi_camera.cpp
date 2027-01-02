@@ -181,7 +181,7 @@ int blunder_camera_get_follow(BlunderObjectId id, float* out_floats_16,
   return BLUNDER_ENGINE_OK;
 }
 
-int blunder_leash_get_config(BlunderObjectId id, float* out_floats_7,
+int blunder_tether_get_config(BlunderObjectId id, float* out_floats_7,
                              int* out_flags_2, char* out_primary_group,
                              int primary_cap, char* out_handler_group,
                              int handler_cap, char* out_pivot_group,

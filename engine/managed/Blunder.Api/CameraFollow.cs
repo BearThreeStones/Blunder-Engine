@@ -21,8 +21,6 @@ public sealed class CameraFollow
         CameraRig.TetherLength = length;
     }
 
-    public void SetLeashLength(float length) => SetTetherLength(length);
-
     public void SetHybridBlend(float blend) => CameraRig.HybridBlend = blend;
 
     public void SetMode(CameraFollowMode mode) => CameraRig.Mode = mode;

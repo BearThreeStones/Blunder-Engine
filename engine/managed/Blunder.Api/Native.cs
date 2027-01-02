@@ -12,7 +12,7 @@ internal static unsafe class Native
 {
     public const int Ok = 0;
     public const int Error = 1;
-    public const int AbiVersion = 24;
+    public const int AbiVersion = 25;
 
     static BlunderNativeAbi s_abi;
     static bool s_registered;
@@ -219,7 +219,7 @@ internal static unsafe class Native
         abi.line3d_path_length != null &&
         abi.audio_set_bus_volumes != null &&
         abi.audio_get_bus_volumes != null &&
-        abi.audio_get_dogwalk_stats != null &&
+        abi.audio_get_stats != null &&
         abi.particles_get_stats != null &&
         abi.world_content_get_item_state != null &&
         abi.world_content_set_item_state != null &&
@@ -251,7 +251,7 @@ internal static unsafe class Native
         abi.gameplay_input_set_locomotion != null &&
         abi.camera_get_view != null &&
         abi.camera_get_follow != null &&
-        abi.leash_get_config != null &&
+        abi.tether_get_config != null &&
         abi.gameplay_input_get_frame_id != null &&
         abi.gameplay_input_get_settings != null &&
         abi.object_get_bone_world_transform != null &&
@@ -2386,7 +2386,7 @@ internal static unsafe class Native
         return rc;
     }
 
-    public static int blunder_audio_get_dogwalk_stats(
+    public static int blunder_audio_get_stats(
         out int placedSources,
         out int musicLayers,
         out int musicZones,
@@ -2395,7 +2395,7 @@ internal static unsafe class Native
     {
         EnsureRegistered();
         int placed = 0, layers = 0, zones = 0, active = 0, playing = 0;
-        int rc = s_abi.audio_get_dogwalk_stats(&placed, &layers, &zones, &active, &playing);
+        int rc = s_abi.audio_get_stats(&placed, &layers, &zones, &active, &playing);
         placedSources = placed;
         musicLayers = layers;
         musicZones = zones;
@@ -2405,13 +2405,13 @@ internal static unsafe class Native
     }
 
     public static int blunder_particles_get_stats(
-        out int snowAlive, out int footprintsActive, out int collisionBoxes)
+        out int particlesAlive, out int multiMeshActive, out int collisionBoxes)
     {
         EnsureRegistered();
-        int snow = 0, feet = 0, boxes = 0;
-        int rc = s_abi.particles_get_stats(&snow, &feet, &boxes);
-        snowAlive = snow;
-        footprintsActive = feet;
+        int alive = 0, active = 0, boxes = 0;
+        int rc = s_abi.particles_get_stats(&alive, &active, &boxes);
+        particlesAlive = alive;
+        multiMeshActive = active;
         collisionBoxes = boxes;
         return rc;
     }
@@ -2529,7 +2529,7 @@ internal static unsafe class Native
         return rc;
     }
 
-    public static int blunder_leash_get_config(
+    public static int blunder_tether_get_config(
         ulong id,
         out float maxLength,
         out float lockingThreshold,
@@ -2558,7 +2558,7 @@ internal static unsafe class Native
         fixed (byte* vPtr = pivotBuf)
         fixed (byte* aPtr = anchorBuf)
         {
-            rc = s_abi.leash_get_config(
+            rc = s_abi.tether_get_config(
                 id, floats, flags,
                 pPtr, primaryBuf.Length,
                 hPtr, handlerBuf.Length,

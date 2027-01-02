@@ -7,7 +7,7 @@ public readonly record struct AudioBusVolumes(
     float Sfx,
     float Ui);
 
-public readonly record struct DogWalkAudioStats(
+public readonly record struct AudioStats(
     int PlacedSources,
     int MusicLayers,
     int MusicZones,
@@ -15,8 +15,8 @@ public readonly record struct DogWalkAudioStats(
     int PlayingCount);
 
 public readonly record struct WorldParticleStats(
-    int SnowAlive,
-    int FootprintsActive,
+    int ParticlesAlive,
+    int MultiMeshActive,
     int CollisionBoxes);
 
 /// <summary>
@@ -77,10 +77,10 @@ public static class Audio
         return true;
     }
 
-    public static bool TryGetDogWalkStats(out DogWalkAudioStats stats)
+    public static bool TryGetAudioStats(out AudioStats stats)
     {
         if (!Native.IsRegistered ||
-            Native.blunder_audio_get_dogwalk_stats(
+            Native.blunder_audio_get_stats(
                 out int placed,
                 out int layers,
                 out int zones,
@@ -91,7 +91,7 @@ public static class Audio
             return false;
         }
 
-        stats = new DogWalkAudioStats(placed, layers, zones, activeZone, playing);
+        stats = new AudioStats(placed, layers, zones, activeZone, playing);
         return true;
     }
 
@@ -99,15 +99,15 @@ public static class Audio
     {
         if (!Native.IsRegistered ||
             Native.blunder_particles_get_stats(
-                out int snowAlive,
-                out int footprintsActive,
+                out int particlesAlive,
+                out int multiMeshActive,
                 out int collisionBoxes) != Native.Ok)
         {
             stats = default;
             return false;
         }
 
-        stats = new WorldParticleStats(snowAlive, footprintsActive, collisionBoxes);
+        stats = new WorldParticleStats(particlesAlive, multiMeshActive, collisionBoxes);
         return true;
     }
 }

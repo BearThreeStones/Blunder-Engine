@@ -123,10 +123,10 @@ int blunder_audio_get_bus_volumes(float* out_master, float* out_music,
   return BLUNDER_ENGINE_OK;
 }
 
-int blunder_audio_get_dogwalk_stats(int* out_placed_sources,
-                                    int* out_music_layers, int* out_music_zones,
-                                    int* out_active_zone,
-                                    int* out_playing_count) {
+int blunder_audio_get_stats(int* out_placed_sources,
+                            int* out_music_layers, int* out_music_zones,
+                            int* out_active_zone,
+                            int* out_playing_count) {
   if (out_placed_sources != nullptr) {
     *out_placed_sources = sceneAudioPlacedSourceCount();
   }
@@ -146,22 +146,23 @@ int blunder_audio_get_dogwalk_stats(int* out_placed_sources,
   return BLUNDER_ENGINE_OK;
 }
 
-int blunder_particles_get_stats(int* out_snow_alive, int* out_footprints_active,
+int blunder_particles_get_stats(int* out_particles_alive,
+                                int* out_multimesh_active,
                                 int* out_collision_boxes) {
-  int snow = 0;
-  int feet = 0;
+  int particles_alive = 0;
+  int multimesh_active = 0;
   int boxes = 0;
   if (g_runtime_global_context.m_scene_system) {
     if (SceneInstance* scene =
             g_runtime_global_context.m_scene_system->getActiveInstance()) {
-      querySceneParticleStats(*scene, snow, feet, boxes);
+      querySceneParticleStats(*scene, particles_alive, multimesh_active, boxes);
     }
   }
-  if (out_snow_alive != nullptr) {
-    *out_snow_alive = snow;
+  if (out_particles_alive != nullptr) {
+    *out_particles_alive = particles_alive;
   }
-  if (out_footprints_active != nullptr) {
-    *out_footprints_active = feet;
+  if (out_multimesh_active != nullptr) {
+    *out_multimesh_active = multimesh_active;
   }
   if (out_collision_boxes != nullptr) {
     *out_collision_boxes = boxes;

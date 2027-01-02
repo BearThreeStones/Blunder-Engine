@@ -4,7 +4,7 @@
 
 namespace Blunder {
 
-/// One frame of walk, leash, and camera inputs from the game script.
+/// One frame of walk, tether, and camera inputs from the game script.
 /// The engine applies this. It does not own game-specific tuning numbers.
 struct WalkDrive final {
   bool active{false};
@@ -15,7 +15,7 @@ struct WalkDrive final {
   float walk_match{1.0f};
   float run_factor{1.0f};
   float move_gate{0.2f};
-  float leash_max{0.0f};
+  float tether_max{0.0f};
   float sag_gone{0.0f};
   float spring_power{0.0f};
   float kid_walk{0.0f};
@@ -30,7 +30,7 @@ struct WalkDrive final {
   float camera_close{0.0f};
   float camera_far{0.0f};
   float camera_zoom_near{0.0f};
-  float camera_leash_max{0.0f};
+  float camera_tether_max{0.0f};
   int pose{0};
   int ice{0};
   /// When use_stick is set, the engine integrates this stick instead of the

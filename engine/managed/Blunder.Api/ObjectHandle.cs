@@ -341,7 +341,7 @@ public sealed class ObjectHandle
     public bool TryGetTetherConfig(out TetherConfig config)
     {
         if (!Native.IsRegistered ||
-            Native.blunder_leash_get_config(
+            Native.blunder_tether_get_config(
                 Id,
                 out float maxLength,
                 out float lockingThreshold,

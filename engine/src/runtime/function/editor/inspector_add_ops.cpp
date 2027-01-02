@@ -58,7 +58,7 @@ bool parseInspectorUniqueKind(const eastl::string& name,
     out_kind = InspectorUniqueKind::CameraFollow;
     return true;
   }
-  if (name == "Tether" || name == "Leash") {
+  if (name == "Tether") {
     out_kind = InspectorUniqueKind::Tether;
     return true;
   }

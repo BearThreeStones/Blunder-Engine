@@ -24,11 +24,6 @@ public static class CameraRig
     public static float LookHeight { get; set; } = 0.55f;
     public static float ZoomOutThreshold { get; set; } = 2f;
     public static float MaxTetherLength { get; set; } = 6f;
-    public static float MaxLeashLength
-    {
-        get => MaxTetherLength;
-        set => MaxTetherLength = value;
-    }
     public static float CloseShare { get; set; } = 0.4f;
     public static float FarShare { get; set; } = 1.2f;
     public static float PanLimit { get; set; } = 0.5f;
@@ -43,16 +38,6 @@ public static class CameraRig
     public static ulong SecondaryId { get; set; }
     public static bool TetherOverride { get; set; }
     public static float TetherLength { get; set; }
-    public static bool LeashOverride
-    {
-        get => TetherOverride;
-        set => TetherOverride = value;
-    }
-    public static float LeashLength
-    {
-        get => TetherLength;
-        set => TetherLength = value;
-    }
     public static float PanX { get; set; }
     public static float PanY { get; set; }
     public static bool Magnet { get; set; }

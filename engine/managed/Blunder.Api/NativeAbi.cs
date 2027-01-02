@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Blunder;
 
 /// <summary>
-/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v24 function-pointer table).
+/// Managed mirror of native <c>BlunderNativeAbi</c> (C-ABI v25 function-pointer table).
 /// Layout must match <c>engine_c_abi.h</c> field-for-field.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -236,7 +236,7 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<float*, float*, float*, float*, float*, int>
         audio_get_bus_volumes;
     public delegate* unmanaged[Cdecl]<int*, int*, int*, int*, int*, int>
-        audio_get_dogwalk_stats;
+        audio_get_stats;
     public delegate* unmanaged[Cdecl]<int*, int*, int*, int>
         particles_get_stats;
     public delegate* unmanaged[Cdecl]<int, int*, int>
@@ -278,7 +278,7 @@ public unsafe struct BlunderNativeAbi
     public delegate* unmanaged[Cdecl]<float, float, float, float, int, int> gameplay_input_set_locomotion;
     public delegate* unmanaged[Cdecl]<ulong, float*, float*, float*, int*, float*, float*, float*, int> camera_get_view;
     public delegate* unmanaged[Cdecl]<ulong, float*, int*, byte*, int, byte*, int, byte*, int, int> camera_get_follow;
-    public delegate* unmanaged[Cdecl]<ulong, float*, int*, byte*, int, byte*, int, byte*, int, byte*, int, int> leash_get_config;
+    public delegate* unmanaged[Cdecl]<ulong, float*, int*, byte*, int, byte*, int, byte*, int, byte*, int, int> tether_get_config;
     public delegate* unmanaged[Cdecl]<ulong*, int> gameplay_input_get_frame_id;
     public delegate* unmanaged[Cdecl]<float*, byte*, int, int> gameplay_input_get_settings;
     public delegate* unmanaged[Cdecl]<ulong, byte*, float*, float*, int> object_get_bone_world_transform;
@@ -333,7 +333,7 @@ public unsafe struct BlunderNativeAbi
 }
 
 /// <summary>
-/// Managed mirror of native <c>BlunderWalkDrive</c> (C-ABI v24).
+/// Managed mirror of native <c>BlunderWalkDrive</c> (C-ABI v25).
 /// Layout must match <c>engine_c_abi.h</c> field-for-field.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -346,7 +346,7 @@ public struct BlunderWalkDrive
     public float walk_match;
     public float run_factor;
     public float move_gate;
-    public float leash_max;
+    public float tether_max;
     public float sag_gone;
     public float spring_power;
     public float kid_walk;
@@ -361,7 +361,7 @@ public struct BlunderWalkDrive
     public float camera_close;
     public float camera_far;
     public float camera_zoom_near;
-    public float camera_leash_max;
+    public float camera_tether_max;
     public int pose;
     public int ice;
     public float stick_x;

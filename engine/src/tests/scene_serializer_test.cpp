@@ -1131,7 +1131,7 @@ void serializeAndParseCameraFollowAndTether() {
                     float_near(t.color.z, 0.15f));
   }
 
-  // Backward compatibility: legacy "leash" + "dogGroup" + "maxLeashLength".
+  // Legacy aliases ("leash", "dogGroup", "maxLeashLength") are removed and ignored.
   const char* kLegacyLeash = R"({
   "type": "Scene",
   "guid": "ffffffff-ffff-4fff-8fff-ffffffffffff",
@@ -1157,24 +1157,39 @@ void serializeAndParseCameraFollowAndTether() {
         "handlerGroup": "Partner",
         "maxLength": 6.0
       }
+    },
+    {
+      "name": "TetherLegacyField",
+      "position": [0, 0, 0],
+      "rotation": [0, 0, 0],
+      "rotationMode": "euler_degrees",
+      "tether": {
+        "dogGroup": "Hero",
+        "handlerGroup": "Partner",
+        "maxLength": 6.0
+      }
     }
   ]
 })";
   Scene legacy;
-  expect_true("deserialize legacy leash and maxLeashLength",
+  expect_true("deserialize scene with removed legacy keys",
               SceneSerializer::deserialize(eastl::string(kLegacyLeash), legacy));
-  expect_true("legacy maxLeashLength mapped to max_tether_length",
-              legacy.getEntities().size() == 2 &&
+  expect_true("removed maxLeashLength is ignored",
+              legacy.getEntities().size() == 3 &&
                   legacy.getEntities()[0].has_camera_follow &&
-                  float_near(legacy.getEntities()[0].camera_follow.max_tether_length, 8.5f));
-  expect_true("legacy dogGroup mapped to primary_group",
-              legacy.getEntities().size() == 2 &&
-                  legacy.getEntities()[1].has_tether &&
-                  legacy.getEntities()[1].tether.primary_group == "Hero" &&
-                  legacy.getEntities()[1].tether.handler_group == "Partner" &&
-                  float_near(legacy.getEntities()[1].tether.max_length, 6.0f));
+                  !float_near(legacy.getEntities()[0].camera_follow.max_tether_length, 8.5f));
+  expect_true("removed legacy leash component key is ignored",
+              legacy.getEntities().size() == 3 &&
+                  !legacy.getEntities()[1].has_tether);
+  expect_true("removed legacy dogGroup field is ignored",
+              legacy.getEntities().size() == 3 &&
+                  legacy.getEntities()[2].has_tether &&
+                  legacy.getEntities()[2].tether.primary_group.empty() &&
+                  legacy.getEntities()[2].tether.handler_group == "Partner" &&
+                  float_near(legacy.getEntities()[2].tether.max_length, 6.0f));
 
-  // Precedence: canonical "tether" and "maxTetherLength" win over legacy aliases.
+  // Canonical "tether", "primaryGroup", and "maxTetherLength" parse cleanly
+  // even if stale legacy keys also appear in JSON.
   const char* kBothKeys = R"({
   "type": "Scene",
   "guid": "ffffffff-ffff-4fff-8fff-ffffffffffff",
@@ -1207,13 +1222,13 @@ void serializeAndParseCameraFollowAndTether() {
   ]
 })";
   Scene both;
-  expect_true("deserialize both canonical and legacy keys",
+  expect_true("deserialize canonical keys alongside stale legacy keys",
               SceneSerializer::deserialize(eastl::string(kBothKeys), both));
-  expect_true("canonical maxTetherLength wins over maxLeashLength",
+  expect_true("canonical maxTetherLength parsed cleanly",
               both.getEntities().size() == 2 &&
                   both.getEntities()[0].has_camera_follow &&
                   float_near(both.getEntities()[0].camera_follow.max_tether_length, 5.5f));
-  expect_true("canonical tether wins over legacy leash",
+  expect_true("canonical tether parsed cleanly",
               both.getEntities().size() == 2 &&
                   both.getEntities()[1].has_tether &&
                   both.getEntities()[1].tether.primary_group == "CanonPrimary" &&

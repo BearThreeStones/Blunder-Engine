@@ -2089,7 +2089,7 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->line3d_path_length = &blunder_line3d_path_length;
   out->audio_set_bus_volumes = &blunder_audio_set_bus_volumes;
   out->audio_get_bus_volumes = &blunder_audio_get_bus_volumes;
-  out->audio_get_dogwalk_stats = &blunder_audio_get_dogwalk_stats;
+  out->audio_get_stats = &blunder_audio_get_stats;
   out->particles_get_stats = &blunder_particles_get_stats;
   out->world_content_get_item_state = &blunder_world_content_get_item_state;
   out->world_content_set_item_state = &blunder_world_content_set_item_state;
@@ -2121,7 +2121,7 @@ void blunder_native_abi_fill_from_process(BlunderNativeAbi* out) {
   out->gameplay_input_set_locomotion = &blunder_gameplay_input_set_locomotion;
   out->camera_get_view = &blunder_camera_get_view;
   out->camera_get_follow = &blunder_camera_get_follow;
-  out->leash_get_config = &blunder_leash_get_config;
+  out->tether_get_config = &blunder_tether_get_config;
   out->gameplay_input_get_frame_id = &blunder_gameplay_input_get_frame_id;
   out->gameplay_input_get_settings = &blunder_gameplay_input_get_settings;
   out->object_get_bone_world_transform =
@@ -2447,8 +2447,7 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
   BLUNDER_NATIVE_ABI_LOAD(line3d_path_length, "blunder_line3d_path_length");
   BLUNDER_NATIVE_ABI_LOAD(audio_set_bus_volumes, "blunder_audio_set_bus_volumes");
   BLUNDER_NATIVE_ABI_LOAD(audio_get_bus_volumes, "blunder_audio_get_bus_volumes");
-  BLUNDER_NATIVE_ABI_LOAD(audio_get_dogwalk_stats,
-                          "blunder_audio_get_dogwalk_stats");
+  BLUNDER_NATIVE_ABI_LOAD(audio_get_stats, "blunder_audio_get_stats");
   BLUNDER_NATIVE_ABI_LOAD(particles_get_stats, "blunder_particles_get_stats");
   BLUNDER_NATIVE_ABI_LOAD(world_content_get_item_state,
                           "blunder_world_content_get_item_state");
@@ -2490,7 +2489,7 @@ int blunder_native_abi_fill_from_module(BlunderNativeAbi* out, void* module) {
                           "blunder_gameplay_input_set_locomotion");
   BLUNDER_NATIVE_ABI_LOAD(camera_get_view, "blunder_camera_get_view");
   BLUNDER_NATIVE_ABI_LOAD(camera_get_follow, "blunder_camera_get_follow");
-  BLUNDER_NATIVE_ABI_LOAD(leash_get_config, "blunder_leash_get_config");
+  BLUNDER_NATIVE_ABI_LOAD(tether_get_config, "blunder_tether_get_config");
   BLUNDER_NATIVE_ABI_LOAD(gameplay_input_get_frame_id,
                           "blunder_gameplay_input_get_frame_id");
   BLUNDER_NATIVE_ABI_LOAD(gameplay_input_get_settings,
