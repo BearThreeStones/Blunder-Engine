@@ -6,7 +6,9 @@
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_system.h"
 #include "runtime/platform/file_system/file_system.h"
+#include "runtime/resource/asset_import/asset_import_service.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
+#include "runtime/resource/asset_registry/asset_registry.h"
 
 #include <chrono>
 #include <cstdio>
@@ -172,26 +174,41 @@ void spawnMeshAssetAttachesEveryGltfPrimitive() {
 
 void spawnCharacterRebuildsPoseBuffers() {
   using namespace Blunder;
-  const char* env = std::getenv("BLUNDER_TEST_PROJECT_ROOT");
-  if (env == nullptr || env[0] == '\0') {
-    std::fprintf(stdout,
-                 "SKIP character pose-cache (set BLUNDER_TEST_PROJECT_ROOT)\n");
-    return;
-  }
-  const fs::path project(env);
-  const fs::path descriptor = project / "Assets" / "Meshes" / "Chocomel.mesh.yaml";
-  if (!fs::exists(descriptor)) {
-    std::fprintf(stderr, "SKIP character pose-cache: missing %s\n",
-                 descriptor.string().c_str());
+  const fs::path fixture =
+      fs::path(BLUNDER_REPO_ROOT) /
+      "engine/Resources/Fixtures/skinned_test_rig/skinned_test_rig.gltf";
+  expect_true("skinned_test_rig fixture exists", fs::exists(fixture));
+  if (!fs::exists(fixture)) {
     return;
   }
 
   ensureLogger();
 
+  const fs::path project = makeTempProject();
+  fs::create_directories(project / "Assets" / "Animations");
+  fs::create_directories(project / ".blunder");
+
   FileSystem file_system;
   FileSystemInitInfo fs_init;
   fs_init.project_root = project;
   file_system.initialize(fs_init);
+
+  AssetRegistry registry;
+  registry.initialize(&file_system);
+
+  AssetImportService import_service;
+  AssetImportServiceInit import_init{};
+  import_init.file_system = &file_system;
+  import_init.asset_registry = &registry;
+  import_service.initialize(import_init);
+
+  MeshImportSettings settings{};
+  settings.animations = true;
+  const ImportResult import_result =
+      import_service.importMesh(fixture, "assets/Meshes", settings);
+  expect_true("skinned rig import succeeds",
+              import_result.success &&
+                  !import_result.descriptor_virtual_path.empty());
 
   AssetManager manager;
   AssetManagerInitInfo am_init;
@@ -208,7 +225,7 @@ void spawnCharacterRebuildsPoseBuffers() {
   editor.initialize(&file_system, &manager, &scene_system);
 
   const SpawnAssetResult result = editor.spawnAssetAtWindowPosition(
-      eastl::string("assets/Meshes/Chocomel.mesh.yaml"), 0.0f, 0.0f);
+      import_result.descriptor_virtual_path, 0.0f, 0.0f);
   expect_true("Character spawn succeeds", result.success);
 
   instance->tick(0.0f);
@@ -232,8 +249,11 @@ void spawnCharacterRebuildsPoseBuffers() {
 
   scene_system.shutdown();
   manager.shutdown();
+  import_service.shutdown();
+  registry.shutdown();
   file_system.shutdown();
   g_runtime_global_context.m_logger_system.reset();
+  fs::remove_all(project);
 }
 
 }  // namespace

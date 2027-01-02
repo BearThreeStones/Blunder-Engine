@@ -123,6 +123,10 @@ target_include_directories(spawn_mesh_primitives_test
     PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
 )
 
+target_compile_definitions(spawn_mesh_primitives_test
+    PRIVATE "BLUNDER_REPO_ROOT=R\"(${CMAKE_SOURCE_DIR})\""
+)
+
 if(MSVC)
     target_compile_options(spawn_mesh_primitives_test PRIVATE /Zc:preprocessor)
 endif()
@@ -3465,6 +3469,10 @@ target_include_directories(gpu_skinning_test
     PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
 )
 
+target_compile_definitions(gpu_skinning_test
+    PRIVATE "BLUNDER_REPO_ROOT=R\"(${CMAKE_SOURCE_DIR})\""
+)
+
 if(MSVC)
     target_compile_options(gpu_skinning_test PRIVATE /Zc:preprocessor)
 endif()
@@ -3869,7 +3877,7 @@ if(MSVC)
 endif()
 
 # No PCH reuse: this TU + blunder_runtime_pch produced a ~250MB PDB and hung ctest
-# on Debug startup (see dogwalk-animation-phase-4 task 4.1).
+# on Debug startup.
 
 add_test(NAME animation_preview_controller_test
          COMMAND animation_preview_controller_test)
@@ -3969,28 +3977,28 @@ target_precompile_headers(animation_tree_c_abi_test
 add_test(NAME animation_tree_c_abi_test
          COMMAND animation_tree_c_abi_test)
 
-add_executable(dogwalk_december_gameplay_test
-    "dogwalk_december_gameplay_test.cpp"
+add_executable(animation_tree_state_machine_test
+    "animation_tree_state_machine_test.cpp"
 )
 
-target_link_libraries(dogwalk_december_gameplay_test
+target_link_libraries(animation_tree_state_machine_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_december_gameplay_test
+target_include_directories(animation_tree_state_machine_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_december_gameplay_test PRIVATE /Zc:preprocessor)
+    target_compile_options(animation_tree_state_machine_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_december_gameplay_test
+target_precompile_headers(animation_tree_state_machine_test
     REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_december_gameplay_test
-         COMMAND dogwalk_december_gameplay_test)
+add_test(NAME animation_tree_state_machine_test
+         COMMAND animation_tree_state_machine_test)
 
 add_executable(animation_sync_cine_c_abi_test
     "animation_sync_cine_c_abi_test.cpp"
@@ -4015,269 +4023,269 @@ target_precompile_headers(animation_sync_cine_c_abi_test
 add_test(NAME animation_sync_cine_c_abi_test
          COMMAND animation_sync_cine_c_abi_test)
 
-add_executable(dogwalk_import_test_rig
-    "dogwalk_import_test_rig.cpp"
+add_executable(import_skinned_test_rig
+    "import_skinned_test_rig.cpp"
 )
 
-target_link_libraries(dogwalk_import_test_rig
+target_link_libraries(import_skinned_test_rig
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_import_test_rig
+target_include_directories(import_skinned_test_rig
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
     PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
 )
 
-target_compile_definitions(dogwalk_import_test_rig
+target_compile_definitions(import_skinned_test_rig
     PRIVATE "BLUNDER_REPO_ROOT=R\"(${CMAKE_SOURCE_DIR})\""
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_import_test_rig PRIVATE /Zc:preprocessor)
+    target_compile_options(import_skinned_test_rig PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_import_test_rig
+target_precompile_headers(import_skinned_test_rig
     REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_import_test_rig_self
-         COMMAND dogwalk_import_test_rig --self-test)
+add_test(NAME import_skinned_test_rig_self
+         COMMAND import_skinned_test_rig --self-test)
 
-add_executable(dogwalk_test_rig_play_acceptance_test
-    "dogwalk_test_rig_play_acceptance_test.cpp"
+add_executable(skinned_test_rig_play_acceptance_test
+    "skinned_test_rig_play_acceptance_test.cpp"
 )
 
-target_link_libraries(dogwalk_test_rig_play_acceptance_test
+target_link_libraries(skinned_test_rig_play_acceptance_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_test_rig_play_acceptance_test
+target_include_directories(skinned_test_rig_play_acceptance_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
     PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_test_rig_play_acceptance_test PRIVATE /Zc:preprocessor)
+    target_compile_options(skinned_test_rig_play_acceptance_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_test_rig_play_acceptance_test
+target_precompile_headers(skinned_test_rig_play_acceptance_test
   REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_test_rig_play_acceptance_test
-         COMMAND dogwalk_test_rig_play_acceptance_test)
+add_test(NAME skinned_test_rig_play_acceptance_test
+         COMMAND skinned_test_rig_play_acceptance_test)
 
-add_executable(dogwalk_phase2_blend_gate_test
-    "dogwalk_phase2_blend_gate_test.cpp"
+add_executable(animation_blend_gate_test
+    "animation_blend_gate_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase2_blend_gate_test
+target_link_libraries(animation_blend_gate_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase2_blend_gate_test
+target_include_directories(animation_blend_gate_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
     PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase2_blend_gate_test PRIVATE /Zc:preprocessor)
+    target_compile_options(animation_blend_gate_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase2_blend_gate_test
+target_precompile_headers(animation_blend_gate_test
   REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase2_blend_gate_test
-         COMMAND dogwalk_phase2_blend_gate_test)
+add_test(NAME animation_blend_gate_test
+         COMMAND animation_blend_gate_test)
 
-add_executable(dogwalk_phase3_sync_cine_gate_test
-    "dogwalk_phase3_sync_cine_gate_test.cpp"
+add_executable(animation_sync_cine_gate_test
+    "animation_sync_cine_gate_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase3_sync_cine_gate_test
+target_link_libraries(animation_sync_cine_gate_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase3_sync_cine_gate_test
+target_include_directories(animation_sync_cine_gate_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
     PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase3_sync_cine_gate_test PRIVATE /Zc:preprocessor)
+    target_compile_options(animation_sync_cine_gate_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase3_sync_cine_gate_test
+target_precompile_headers(animation_sync_cine_gate_test
   REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase3_sync_cine_gate_test
-         COMMAND dogwalk_phase3_sync_cine_gate_test)
+add_test(NAME animation_sync_cine_gate_test
+         COMMAND animation_sync_cine_gate_test)
 
-add_executable(dogwalk_phase3_mini_play_acceptance_test
-    "dogwalk_phase3_mini_play_acceptance_test.cpp"
+add_executable(animation_sync_cine_play_acceptance_test
+    "animation_sync_cine_play_acceptance_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase3_mini_play_acceptance_test
+target_link_libraries(animation_sync_cine_play_acceptance_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase3_mini_play_acceptance_test
+target_include_directories(animation_sync_cine_play_acceptance_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
     PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase3_mini_play_acceptance_test PRIVATE /Zc:preprocessor)
+    target_compile_options(animation_sync_cine_play_acceptance_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase3_mini_play_acceptance_test
+target_precompile_headers(animation_sync_cine_play_acceptance_test
   REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase3_mini_play_acceptance_test
-         COMMAND dogwalk_phase3_mini_play_acceptance_test)
+add_test(NAME animation_sync_cine_play_acceptance_test
+         COMMAND animation_sync_cine_play_acceptance_test)
 
-add_executable(dogwalk_phase4_tree_gate_test
-    "dogwalk_phase4_tree_gate_test.cpp"
+add_executable(animation_tree_gate_test
+    "animation_tree_gate_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase4_tree_gate_test
+target_link_libraries(animation_tree_gate_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase4_tree_gate_test
+target_include_directories(animation_tree_gate_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
     PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase4_tree_gate_test PRIVATE /Zc:preprocessor)
+    target_compile_options(animation_tree_gate_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase4_tree_gate_test
+target_precompile_headers(animation_tree_gate_test
   REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase4_tree_gate_test
-         COMMAND dogwalk_phase4_tree_gate_test)
+add_test(NAME animation_tree_gate_test
+         COMMAND animation_tree_gate_test)
 
-add_executable(dogwalk_phase4_mini_play_acceptance_test
-    "dogwalk_phase4_mini_play_acceptance_test.cpp"
+add_executable(animation_tree_play_acceptance_test
+    "animation_tree_play_acceptance_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase4_mini_play_acceptance_test
+target_link_libraries(animation_tree_play_acceptance_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase4_mini_play_acceptance_test
+target_include_directories(animation_tree_play_acceptance_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
     PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase4_mini_play_acceptance_test PRIVATE /Zc:preprocessor)
+    target_compile_options(animation_tree_play_acceptance_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase4_mini_play_acceptance_test
+target_precompile_headers(animation_tree_play_acceptance_test
   REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase4_mini_play_acceptance_test
-         COMMAND dogwalk_phase4_mini_play_acceptance_test)
+add_test(NAME animation_tree_play_acceptance_test
+         COMMAND animation_tree_play_acceptance_test)
 
-add_executable(dogwalk_phase5_engineering_gates_test
-    "dogwalk_phase5_engineering_gates_test.cpp"
+add_executable(animation_tree_asset_gates_test
+    "animation_tree_asset_gates_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase5_engineering_gates_test
+target_link_libraries(animation_tree_asset_gates_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase5_engineering_gates_test
+target_include_directories(animation_tree_asset_gates_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase5_engineering_gates_test PRIVATE /Zc:preprocessor)
+    target_compile_options(animation_tree_asset_gates_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase5_engineering_gates_test
+target_precompile_headers(animation_tree_asset_gates_test
   REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase5_engineering_gates_test
-         COMMAND dogwalk_phase5_engineering_gates_test)
+add_test(NAME animation_tree_asset_gates_test
+         COMMAND animation_tree_asset_gates_test)
 
-add_executable(dogwalk_phase5_lean_play_acceptance_test
-    "dogwalk_phase5_lean_play_acceptance_test.cpp"
+add_executable(animation_tree_asset_play_acceptance_test
+    "animation_tree_asset_play_acceptance_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase5_lean_play_acceptance_test
+target_link_libraries(animation_tree_asset_play_acceptance_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase5_lean_play_acceptance_test
+target_include_directories(animation_tree_asset_play_acceptance_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase5_lean_play_acceptance_test PRIVATE /Zc:preprocessor)
+    target_compile_options(animation_tree_asset_play_acceptance_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase5_lean_play_acceptance_test
+target_precompile_headers(animation_tree_asset_play_acceptance_test
   REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase5_lean_play_acceptance_test
-         COMMAND dogwalk_phase5_lean_play_acceptance_test)
+add_test(NAME animation_tree_asset_play_acceptance_test
+         COMMAND animation_tree_asset_play_acceptance_test)
 
-add_executable(dogwalk_phase7_engineering_gates_test
-    "dogwalk_phase7_engineering_gates_test.cpp"
+add_executable(animation_tree_canvas_gates_test
+    "animation_tree_canvas_gates_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase7_engineering_gates_test
+target_link_libraries(animation_tree_canvas_gates_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase7_engineering_gates_test
+target_include_directories(animation_tree_canvas_gates_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase7_engineering_gates_test PRIVATE /Zc:preprocessor)
+    target_compile_options(animation_tree_canvas_gates_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase7_engineering_gates_test
+target_precompile_headers(animation_tree_canvas_gates_test
     REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase7_engineering_gates_test
-         COMMAND dogwalk_phase7_engineering_gates_test)
+add_test(NAME animation_tree_canvas_gates_test
+         COMMAND animation_tree_canvas_gates_test)
 
-add_executable(dogwalk_phase7_lean_play_acceptance_test
-    "dogwalk_phase7_lean_play_acceptance_test.cpp"
+add_executable(animation_tree_transition_play_acceptance_test
+    "animation_tree_transition_play_acceptance_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase7_lean_play_acceptance_test
+target_link_libraries(animation_tree_transition_play_acceptance_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase7_lean_play_acceptance_test
+target_include_directories(animation_tree_transition_play_acceptance_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase7_lean_play_acceptance_test PRIVATE /Zc:preprocessor)
+    target_compile_options(animation_tree_transition_play_acceptance_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase7_lean_play_acceptance_test
+target_precompile_headers(animation_tree_transition_play_acceptance_test
     REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase7_lean_play_acceptance_test
-         COMMAND dogwalk_phase7_lean_play_acceptance_test)
+add_test(NAME animation_tree_transition_play_acceptance_test
+         COMMAND animation_tree_transition_play_acceptance_test)
 
 add_executable(skeleton_modifier_timing_test
     "skeleton_modifier_timing_test.cpp"
@@ -4325,144 +4333,144 @@ target_precompile_headers(skeleton_modifier_gate_a_test
 add_test(NAME skeleton_modifier_gate_a_test
          COMMAND skeleton_modifier_gate_a_test)
 
-add_executable(dogwalk_phase6_look_at_product_test
-    "dogwalk_phase6_look_at_product_test.cpp"
+add_executable(skeleton_look_at_product_test
+    "skeleton_look_at_product_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase6_look_at_product_test
+target_link_libraries(skeleton_look_at_product_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase6_look_at_product_test
+target_include_directories(skeleton_look_at_product_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase6_look_at_product_test PRIVATE /Zc:preprocessor)
+    target_compile_options(skeleton_look_at_product_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase6_look_at_product_test
+target_precompile_headers(skeleton_look_at_product_test
     REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase6_look_at_product_test
-         COMMAND dogwalk_phase6_look_at_product_test)
+add_test(NAME skeleton_look_at_product_test
+         COMMAND skeleton_look_at_product_test)
 
-add_executable(dogwalk_phase6_paper_mouth_test
-    "dogwalk_phase6_paper_mouth_test.cpp"
+add_executable(skeleton_paper_mouth_test
+    "skeleton_paper_mouth_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase6_paper_mouth_test
+target_link_libraries(skeleton_paper_mouth_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase6_paper_mouth_test
+target_include_directories(skeleton_paper_mouth_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase6_paper_mouth_test PRIVATE /Zc:preprocessor)
+    target_compile_options(skeleton_paper_mouth_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase6_paper_mouth_test
+target_precompile_headers(skeleton_paper_mouth_test
     REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase6_paper_mouth_test
-         COMMAND dogwalk_phase6_paper_mouth_test)
+add_test(NAME skeleton_paper_mouth_test
+         COMMAND skeleton_paper_mouth_test)
 
-add_executable(dogwalk_phase6_skeleton_attach_test
-    "dogwalk_phase6_skeleton_attach_test.cpp"
+add_executable(skeleton_attach_modifier_test
+    "skeleton_attach_modifier_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase6_skeleton_attach_test
+target_link_libraries(skeleton_attach_modifier_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase6_skeleton_attach_test
+target_include_directories(skeleton_attach_modifier_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase6_skeleton_attach_test PRIVATE /Zc:preprocessor)
+    target_compile_options(skeleton_attach_modifier_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase6_skeleton_attach_test
+target_precompile_headers(skeleton_attach_modifier_test
     REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase6_skeleton_attach_test
-         COMMAND dogwalk_phase6_skeleton_attach_test)
+add_test(NAME skeleton_attach_modifier_test
+         COMMAND skeleton_attach_modifier_test)
 
-add_executable(dogwalk_phase6_modifier_serialize_test
-    "dogwalk_phase6_modifier_serialize_test.cpp"
+add_executable(skeleton_modifier_serialize_test
+    "skeleton_modifier_serialize_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase6_modifier_serialize_test
+target_link_libraries(skeleton_modifier_serialize_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase6_modifier_serialize_test
+target_include_directories(skeleton_modifier_serialize_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
     PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase6_modifier_serialize_test PRIVATE /Zc:preprocessor)
+    target_compile_options(skeleton_modifier_serialize_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase6_modifier_serialize_test
+target_precompile_headers(skeleton_modifier_serialize_test
     REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase6_modifier_serialize_test
-         COMMAND dogwalk_phase6_modifier_serialize_test)
+add_test(NAME skeleton_modifier_serialize_test
+         COMMAND skeleton_modifier_serialize_test)
 
-add_executable(dogwalk_phase6_engineering_gates_test
-    "dogwalk_phase6_engineering_gates_test.cpp"
+add_executable(skeleton_modifier_gates_test
+    "skeleton_modifier_gates_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase6_engineering_gates_test
+target_link_libraries(skeleton_modifier_gates_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase6_engineering_gates_test
+target_include_directories(skeleton_modifier_gates_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase6_engineering_gates_test PRIVATE /Zc:preprocessor)
+    target_compile_options(skeleton_modifier_gates_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase6_engineering_gates_test
+target_precompile_headers(skeleton_modifier_gates_test
     REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase6_engineering_gates_test
-         COMMAND dogwalk_phase6_engineering_gates_test)
+add_test(NAME skeleton_modifier_gates_test
+         COMMAND skeleton_modifier_gates_test)
 
-add_executable(dogwalk_phase6_lean_play_acceptance_test
-    "dogwalk_phase6_lean_play_acceptance_test.cpp"
+add_executable(skeleton_modifier_play_acceptance_test
+    "skeleton_modifier_play_acceptance_test.cpp"
 )
 
-target_link_libraries(dogwalk_phase6_lean_play_acceptance_test
+target_link_libraries(skeleton_modifier_play_acceptance_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(dogwalk_phase6_lean_play_acceptance_test
+target_include_directories(skeleton_modifier_play_acceptance_test
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.."
 )
 
 if(MSVC)
-    target_compile_options(dogwalk_phase6_lean_play_acceptance_test PRIVATE /Zc:preprocessor)
+    target_compile_options(skeleton_modifier_play_acceptance_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(dogwalk_phase6_lean_play_acceptance_test
+target_precompile_headers(skeleton_modifier_play_acceptance_test
   REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME dogwalk_phase6_lean_play_acceptance_test
-         COMMAND dogwalk_phase6_lean_play_acceptance_test)
+add_test(NAME skeleton_modifier_play_acceptance_test
+         COMMAND skeleton_modifier_play_acceptance_test)
 
 add_executable(inspector_skeleton_modifier_commands_test
     "inspector_skeleton_modifier_commands_test.cpp"

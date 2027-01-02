@@ -24,7 +24,7 @@ public sealed class BlunderCodeGeneratorTests
         var files = new AdditionalText[]
         {
             new InMemoryAdditionalText("E:/proj/README.md", "# Hello"),
-            new InMemoryAdditionalText("E:/proj/Assets/Scenes/se-world.scene.asset.bak-1", "{}"),
+            new InMemoryAdditionalText("E:/proj/Assets/Scenes/main.scene.asset.bak-1", "{}"),
             new InMemoryAdditionalText("E:/proj/.blunder/cache/cached.scene.asset", "{\"entities\":[{\"name\":\"Ignored\"}]}"),
             new InMemoryAdditionalText("E:/proj/Resources/source/raw.scene.asset", "{\"entities\":[{\"name\":\"Ignored\"}]}"),
         };

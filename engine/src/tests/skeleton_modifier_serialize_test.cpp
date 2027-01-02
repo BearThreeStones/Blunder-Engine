@@ -268,6 +268,6 @@ int main() {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;
   }
-  std::printf("dogwalk_phase6_modifier_serialize_test: all passed\n");
+  std::printf("skeleton_modifier_serialize_test: all passed\n");
   return 0;
 }

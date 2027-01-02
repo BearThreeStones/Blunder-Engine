@@ -4,7 +4,9 @@
 #include "runtime/core/object/object_db.h"
 #include "runtime/core/object/skeleton.h"
 #include "runtime/core/object/skeleton_look_at_modifier.h"
+#include "runtime/core/object/skeleton_modifier.h"
 #include "runtime/core/reflection/message_dispatch.h"
+#include "runtime/function/editor/animation_preview_controller.h"
 #include "runtime/function/script/animation_frame.h"
 #include "runtime/resource/asset/asset_descriptor.h"
 
@@ -52,7 +54,7 @@ Blunder::AnimationTrack makeTranslationTrack(
 
 void injectConstClip(Blunder::AnimationPlayer& player, const char* name,
                      const char* guid, const Blunder::Vec3& translation,
-                     float duration = 2.0f) {
+                     float duration = 1.0f) {
   Blunder::AnimationClipData clip;
   clip.name = name;
   clip.duration = duration;
@@ -72,15 +74,15 @@ void message_hook(void* peer, Blunder::MessageId id,
   static_cast<MessageSpy*>(peer)->ids.push_back(id);
 }
 
-/// Lean Play A: visible LookAt post-pose + observable method dispatch under Play frame.
-void test_lean_play_a() {
+/// Gate A engineering: LookAt post-pose + method key-crossing under Play tick.
+void test_gate_a_modifier_and_method() {
   using namespace Blunder;
   ObjectDB::clear();
   MessageDispatch::clear();
 
   const ObjectId id = ObjectDB::create();
   Object* object = ObjectDB::get(id);
-  expect_true("lean A object", object != nullptr);
+  expect_true("gate A object", object != nullptr);
   if (object == nullptr) {
     return;
   }
@@ -96,7 +98,7 @@ void test_lean_play_a() {
 
   auto look_at = eastl::make_unique<SkeletonLookAtModifier>();
   look_at->setBoneName("Head");
-  look_at->setTarget(Vec3(1.0f, 0.0f, 1.0f));
+  look_at->setTarget(Vec3(1.0f, 1.0f, 1.0f));
   object->addSkeletonModifier(eastl::move(look_at));
 
   AnimationClipData clip;
@@ -106,7 +108,7 @@ void test_lean_play_a() {
       {{0.0f, Vec3(0.0f, 0.0f, 0.0f)}, {1.0f, Vec3(0.0f, 0.0f, 0.0f)}}));
   AnimationMethodKey key;
   key.name = "FootStep";
-  key.time = 0.2f;
+  key.time = 0.25f;
   clip.method_keys.push_back(key);
   player->setClipGuid("idle", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   player->injectClipData("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", clip);
@@ -114,34 +116,76 @@ void test_lean_play_a() {
   const MessageId foot_id = MessageDispatch::registerName("FootStep");
   MessageSpy spy;
   MessageDispatch::setHook(message_hook);
-  object->setBehaviourScriptPeer(object->addBehaviour("Spy"), &spy);
+  const BehaviourId behaviour_id = object->addBehaviour("Spy");
+  object->setBehaviourScriptPeer(behaviour_id, &spy);
 
   const Quat before =
       skeleton->getBonePoseLocal(static_cast<size_t>(head)).rotation;
-  expect_true("lean A play", player->play("idle"));
-  expect_true(
-      "lean A modifier visible",
-      std::fabs(glm::dot(
-          before, skeleton->getBonePoseLocal(static_cast<size_t>(head)).rotation)) <
-          0.999f);
+  expect_true("gate A play", player->play("idle"));
+  const Quat after =
+      skeleton->getBonePoseLocal(static_cast<size_t>(head)).rotation;
+  expect_true("gate A look-at changed rotation",
+              std::fabs(glm::dot(before, after)) < 0.999f);
 
   spy.ids.clear();
-  tickObjectAnimationPlayFrame(object, 0.25f, /*play_paused=*/false);
-  expect_true("lean A method observed",
+  tickObjectAnimationPlayFrame(object, 0.3f, /*play_paused=*/false);
+  expect_true("gate A method dispatched",
               spy.ids.size() == 1 && spy.ids[0] == foot_id);
 
   ObjectDB::clear();
   MessageDispatch::clear();
 }
 
-/// Lean Play C: perceptible BlendSpace2D (x,y) change under Play tick (test field).
-void test_lean_play_c() {
+/// Gate C engineering: BlendSpace2D barycentric under named (x,y) API.
+void test_gate_c_blend_space_2d() {
   using namespace Blunder;
   ObjectDB::clear();
 
   const ObjectId id = ObjectDB::create();
   Object* object = ObjectDB::get(id);
-  expect_true("lean C object", object != nullptr);
+  expect_true("gate C object", object != nullptr);
+  if (object == nullptr) {
+    return;
+  }
+
+  Skeleton* skeleton = object->ensureSkeleton();
+  AnimationPlayer* player = object->ensureAnimationPlayer();
+  AnimationTree* tree = object->ensureAnimationTree();
+  skeleton->addBone("Hips", -1);
+  skeleton->resetPoseToRest();
+
+  injectConstClip(*player, "a", "11111111-1111-1111-1111-111111111111",
+                  Vec3(0.0f, 0.0f, 0.0f));
+  injectConstClip(*player, "b", "22222222-2222-2222-2222-222222222222",
+                  Vec3(10.0f, 0.0f, 0.0f));
+  injectConstClip(*player, "c", "33333333-3333-3333-3333-333333333333",
+                  Vec3(0.0f, 10.0f, 0.0f));
+
+  expect_true("gate C add a",
+              tree->addBlendSpace2DPoint("Locomotion2D", "a", 0.0f, 0.0f));
+  expect_true("gate C add b",
+              tree->addBlendSpace2DPoint("Locomotion2D", "b", 1.0f, 0.0f));
+  expect_true("gate C add c",
+              tree->addBlendSpace2DPoint("Locomotion2D", "c", 0.0f, 1.0f));
+  expect_true("gate C base", tree->setBaseBlendSpace2DNode("Locomotion2D"));
+  tree->setBlendSpace2DParam("Locomotion2D", 1.0f / 3.0f, 1.0f / 3.0f);
+  expect_true("gate C active", tree->setActive(true));
+  expect_true(
+      "gate C centroid pose",
+      vec3_near(skeleton->getBonePoseLocal(0).translation,
+                Vec3(10.0f / 3.0f, 10.0f / 3.0f, 0.0f)));
+
+  ObjectDB::clear();
+}
+
+/// Gate D engineering: Asset topology + instance override without Behaviour Tick.
+void test_gate_d_asset_and_override() {
+  using namespace Blunder;
+  ObjectDB::clear();
+
+  const ObjectId id = ObjectDB::create();
+  Object* object = ObjectDB::get(id);
+  expect_true("gate D object", object != nullptr);
   if (object == nullptr) {
     return;
   }
@@ -156,59 +200,6 @@ void test_lean_play_c() {
                   Vec3(0.0f, 0.0f, 0.0f));
   injectConstClip(*player, "walk", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
                   Vec3(0.0f, 4.0f, 0.0f));
-  injectConstClip(*player, "run", "cccccccc-cccc-cccc-cccc-cccccccccccc",
-                  Vec3(4.0f, 0.0f, 0.0f));
-
-  tree->addBlendSpace2DPoint("Locomotion2D", "idle", 0.0f, 0.0f);
-  tree->addBlendSpace2DPoint("Locomotion2D", "walk", 1.0f, 0.0f);
-  tree->addBlendSpace2DPoint("Locomotion2D", "run", 0.0f, 1.0f);
-  tree->setStateBlendSpace2D("Move2D", "Locomotion2D");
-  expect_true("lean C active", tree->setActive(true));
-  expect_true("lean C travel", tree->travel("Move2D"));
-
-  tree->setBlendSpace2DParam("Locomotion2D", 0.0f, 0.0f);
-  tickObjectAnimationPlayFrame(object, 0.001f, /*play_paused=*/false);
-  const Vec3 idle_pose = skeleton->getBonePoseLocal(0).translation;
-
-  tree->setBlendSpace2DParam("Locomotion2D", 1.0f, 0.0f);
-  tickObjectAnimationPlayFrame(object, 0.001f, /*play_paused=*/false);
-  const Vec3 walk_pose = skeleton->getBonePoseLocal(0).translation;
-
-  tree->setBlendSpace2DParam("Locomotion2D", 0.0f, 1.0f);
-  tickObjectAnimationPlayFrame(object, 0.001f, /*play_paused=*/false);
-  const Vec3 run_pose = skeleton->getBonePoseLocal(0).translation;
-
-  expect_true("lean C idle pose", vec3_near(idle_pose, Vec3(0.0f, 0.0f, 0.0f)));
-  expect_true("lean C walk pose", vec3_near(walk_pose, Vec3(0.0f, 4.0f, 0.0f)));
-  expect_true("lean C run pose", vec3_near(run_pose, Vec3(4.0f, 0.0f, 0.0f)));
-  expect_true("lean C idle!=walk", !vec3_near(idle_pose, walk_pose));
-  expect_true("lean C idle!=run", !vec3_near(idle_pose, run_pose));
-
-  ObjectDB::clear();
-}
-
-/// Lean Play D: Asset GUID + override drive pose without Behaviour Tick.
-void test_lean_play_d() {
-  using namespace Blunder;
-  ObjectDB::clear();
-
-  const ObjectId id = ObjectDB::create();
-  Object* object = ObjectDB::get(id);
-  expect_true("lean D object", object != nullptr);
-  if (object == nullptr) {
-    return;
-  }
-
-  Skeleton* skeleton = object->ensureSkeleton();
-  AnimationPlayer* player = object->ensureAnimationPlayer();
-  AnimationTree* tree = object->ensureAnimationTree();
-  skeleton->addBone("Hips", -1);
-  skeleton->resetPoseToRest();
-
-  injectConstClip(*player, "idle", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-                  Vec3(0.0f, 0.0f, 0.0f));
-  injectConstClip(*player, "walk", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-                  Vec3(0.0f, 6.0f, 0.0f));
 
   AnimationTreeTopologyData topology;
   AnimationTreeTopologyData::BlendSpace1DDef space;
@@ -224,21 +215,21 @@ void test_lean_play_d() {
   state.blend_space_node = "Locomotion";
   topology.states.push_back(eastl::move(state));
 
-  expect_true("lean D apply asset topology",
-              applyAnimationTreeTopologyData(*tree, topology));
-  tree->setAssetGuid("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
-  expect_true("lean D asset referenced", !tree->getAssetGuid().empty());
+  AnimationPreviewController preview;
+  preview.bindObject(object, "idle");
+  expect_true("gate D apply topology", preview.applyTreeTopology(topology));
+  preview.setAssetGuid("dddddddd-dddd-dddd-dddd-dddddddddddd");
+  expect_true("gate D asset guid",
+              tree->getAssetGuid() == "dddddddd-dddd-dddd-dddd-dddddddddddd");
 
   AnimationTreeInstanceOverrides overrides;
   overrides.blend_space_scalars.push_back({"Locomotion", 1.0f});
   overrides.has_active = true;
   overrides.active = true;
-  applyAnimationTreeInstanceOverrides(*tree, overrides);
-
-  // No Behaviour Tick — override alone drives pose.
-  expect_true("lean D override walk without behaviour",
+  preview.applyTreeOverrides(overrides);
+  expect_true("gate D override walk pose",
               vec3_near(skeleton->getBonePoseLocal(0).translation,
-                        Vec3(0.0f, 6.0f, 0.0f)));
+                        Vec3(0.0f, 4.0f, 0.0f)));
 
   ObjectDB::clear();
 }
@@ -246,14 +237,14 @@ void test_lean_play_d() {
 }  // namespace
 
 int main() {
-  test_lean_play_a();
-  test_lean_play_c();
-  test_lean_play_d();
+  test_gate_a_modifier_and_method();
+  test_gate_c_blend_space_2d();
+  test_gate_d_asset_and_override();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;
   }
-  std::printf("dogwalk_phase5_lean_play_acceptance_test: all passed\n");
+  std::printf("animation_tree_asset_gates_test: all passed\n");
   return 0;
 }

@@ -410,7 +410,7 @@ void writeSkinnedMeshWithGeometryGltfFixture(const fs::path& gltf_path) {
   writeTextFile(gltf_path, gltf);
 }
 
-// skins>=1, meshes>=1, animations=0 - Chocomel-shaped mesh host (no embedded anims).
+// skins>=1, meshes>=1, animations=0 - character-shaped mesh host (no embedded anims).
 void writeSkinnedMeshHostGltfFixture(const fs::path& gltf_path) {
   const std::string gltf = R"({
   "asset": { "version": "2.0" },
@@ -615,9 +615,9 @@ void nearDiskCompanionGltfCandidateEnumeration() {
            std::chrono::steady_clock::now().time_since_epoch().count())));
 
   const fs::path mesh_path =
-      root / "assets" / "char" / "chocomel" / "Chocomel.gltf";
+      root / "assets" / "char" / "hero" / "Hero.gltf";
   const fs::path co_located =
-      root / "assets" / "char" / "chocomel" / "co_located.gltf";
+      root / "assets" / "char" / "hero" / "co_located.gltf";
   const fs::path sibling_idle =
       root / "assets" / "char" / "animations" / "LOOP-idle.gltf";
   const fs::path sibling_walk =
@@ -682,7 +682,7 @@ void companionAnimationGltfMultiSelectBatchPairing() {
        std::to_string(static_cast<unsigned long long>(
            std::chrono::steady_clock::now().time_since_epoch().count())));
 
-  const fs::path host_path = root / "Chocomel.gltf";
+  const fs::path host_path = root / "Hero.gltf";
   const fs::path idle_path = root / "LOOP-idle.gltf";
   const fs::path walk_path = root / "LOOP-walk.gltf";
   const fs::path mesh_only_path = root / "triangle.gltf";
@@ -763,7 +763,7 @@ void importExternalFilesPairsCompanionsIntoMeshImport() {
       ("blunder_companion_import_integration_" +
        std::to_string(static_cast<unsigned long long>(
            std::chrono::steady_clock::now().time_since_epoch().count())));
-  const fs::path host_path = external_root / "Chocomel.gltf";
+  const fs::path host_path = external_root / "Hero.gltf";
   const fs::path idle_path = external_root / "LOOP-idle.gltf";
   const fs::path walk_path = external_root / "LOOP-walk.gltf";
   writeSkinnedMeshHostGltfFixture(host_path);
@@ -811,10 +811,10 @@ void importExternalFilesPairsCompanionsIntoMeshImport() {
               fs::exists(project / "Assets" / "Meshes" /
                          "LOOP-walk_1.animation.yaml"));
   const fs::path idle_intermediate =
-      project / "Resources" / "Models" / "Chocomel" / "companions" /
+      project / "Resources" / "Models" / "Hero" / "companions" /
       "LOOP-idle.gltf";
   const fs::path walk_intermediate =
-      project / "Resources" / "Models" / "Chocomel" / "companions" /
+      project / "Resources" / "Models" / "Hero" / "companions" /
       "LOOP-walk.gltf";
   expect_true("companion-aware mesh returns persisted Intermediate paths",
               !enabled_results.empty() &&
@@ -829,7 +829,7 @@ void importExternalFilesPairsCompanionsIntoMeshImport() {
 
   eastl::string mesh_yaml;
   const fs::path mesh_descriptor_path =
-      project / "Assets" / "Meshes" / "Chocomel.mesh.yaml";
+      project / "Assets" / "Meshes" / "Hero.mesh.yaml";
   expect_true("companion-aware mesh descriptor is readable",
               file_system.readText(mesh_descriptor_path, mesh_yaml));
   MeshAssetDescriptor mesh_descriptor{};
@@ -841,12 +841,12 @@ void importExternalFilesPairsCompanionsIntoMeshImport() {
       "mesh descriptor records idle companion path",
       mesh_descriptor.companion_animation_sources.size() == 2 &&
           mesh_descriptor.companion_animation_sources[0] ==
-              "resources/Models/Chocomel/companions/LOOP-idle.gltf");
+              "resources/Models/Hero/companions/LOOP-idle.gltf");
   expect_true(
       "mesh descriptor records walk companion path",
       mesh_descriptor.companion_animation_sources.size() == 2 &&
           mesh_descriptor.companion_animation_sources[1] ==
-              "resources/Models/Chocomel/companions/LOOP-walk.gltf");
+              "resources/Models/Hero/companions/LOOP-walk.gltf");
   expect_true("companion-only glTFs are not Mesh descriptors",
               !fs::exists(project / "Assets" / "Meshes" /
                           "LOOP-idle.mesh.yaml") &&
@@ -936,7 +936,7 @@ void importExternalBufferCompanionPersistsSidecarAndExtractsClip() {
       ("blunder_companion_external_buffer_" +
        std::to_string(static_cast<unsigned long long>(
            std::chrono::steady_clock::now().time_since_epoch().count())));
-  const fs::path host_path = external_root / "Chocomel.gltf";
+  const fs::path host_path = external_root / "Hero.gltf";
   const fs::path companion_path = external_root / "LOOP-idle.gltf";
   const fs::path companion_buffer_path = external_root / "LOOP-idle.bin";
   writeSkinnedMeshHostGltfFixture(host_path);
@@ -968,7 +968,7 @@ void importExternalBufferCompanionPersistsSidecarAndExtractsClip() {
       import_service.importExternalFiles(paths, "assets/Meshes", settings);
 
   const fs::path persisted_buffer =
-      project / "Resources" / "Models" / "Chocomel" / "companions" /
+      project / "Resources" / "Models" / "Hero" / "companions" /
       "LOOP-idle.bin";
   expect_true("external-buffer companion imports mesh plus clip",
               results.size() == 2);
@@ -989,59 +989,67 @@ void importExternalBufferCompanionPersistsSidecarAndExtractsClip() {
   fs::remove_all(external_root);
 }
 
-// Tasks 5.1/5.2 Import gate: exercise the real DogWalk Chocomel source pack
-// when it is available locally. Interactive Content Browser and Edit/Play
-// checks remain in the human checklist.
-void importRealDogWalkChocomelSources() {
+// Opt-in external character companion pack import gate.
+// Set BLUNDER_EXTERNAL_CHARACTER_PACK_ROOT (containing host.gltf, idle.gltf,
+// walk.gltf) OR all three of BLUNDER_EXTERNAL_HOST_GLTF,
+// BLUNDER_EXTERNAL_COMPANION_IDLE_GLTF, BLUNDER_EXTERNAL_COMPANION_WALK_GLTF.
+void importExternalCharacterCompanionPack() {
   using namespace Blunder;
 
-  const char* game_root_override = std::getenv("BLUNDER_DOGWALK_GAME_ROOT");
-  if (game_root_override == nullptr || game_root_override[0] == '\0') {
-    game_root_override = std::getenv("BLUNDER_GODOT_DOGWALK_REPO");
-  }
-  if (game_root_override == nullptr || game_root_override[0] == '\0') {
+  fs::path host;
+  fs::path idle;
+  fs::path walk;
+  const char* host_env = std::getenv("BLUNDER_EXTERNAL_HOST_GLTF");
+  const char* idle_env = std::getenv("BLUNDER_EXTERNAL_COMPANION_IDLE_GLTF");
+  const char* walk_env = std::getenv("BLUNDER_EXTERNAL_COMPANION_WALK_GLTF");
+  if (host_env != nullptr && host_env[0] != '\0' &&
+      idle_env != nullptr && idle_env[0] != '\0' &&
+      walk_env != nullptr && walk_env[0] != '\0') {
+    host = fs::path(host_env);
+    idle = fs::path(idle_env);
+    walk = fs::path(walk_env);
+  } else if (const char* pack_root_env =
+                 std::getenv("BLUNDER_EXTERNAL_CHARACTER_PACK_ROOT");
+             pack_root_env != nullptr && pack_root_env[0] != '\0') {
+    const fs::path pack_root(pack_root_env);
+    host = pack_root / "host.gltf";
+    idle = pack_root / "idle.gltf";
+    walk = pack_root / "walk.gltf";
+  } else {
     std::fprintf(stdout,
-                 "SKIP real Chocomel Import "
-                 "(set BLUNDER_DOGWALK_GAME_ROOT or BLUNDER_GODOT_DOGWALK_REPO)\n");
+                 "SKIP external character companion pack Import "
+                 "(set BLUNDER_EXTERNAL_CHARACTER_PACK_ROOT or "
+                 "BLUNDER_EXTERNAL_HOST_GLTF / "
+                 "BLUNDER_EXTERNAL_COMPANION_IDLE_GLTF / "
+                 "BLUNDER_EXTERNAL_COMPANION_WALK_GLTF)\n");
     return;
   }
-  const fs::path game_root(game_root_override);
-  const fs::path host =
-      game_root / "assets" / "char" / "chocomel" / "Chocomel.gltf";
-  const fs::path host_bin = host.parent_path() / "Chocomel.bin";
-  const fs::path host_normal =
-      host.parent_path() / "textures" / "chocomel_normal.png";
-  const fs::path host_albedo =
-      host.parent_path() / "textures" / "chocomel-albedo.png";
-  const fs::path idle = game_root / "animations" / "world" /
-                        "LOOP-chocomel-idle" / "LOOP-chocomel-idle.gltf";
-  const fs::path idle_bin =
-      idle.parent_path() / "LOOP-chocomel-idle.bin";
-  const fs::path walk = game_root / "animations" / "world" /
-                        "LOOP-chocomel-walk" / "LOOP-chocomel-walk.gltf";
-  const fs::path walk_bin =
-      walk.parent_path() / "LOOP-chocomel-walk.bin";
 
-  const std::vector<fs::path> required = {
-      host,        host_bin, host_normal, host_albedo,
-      idle,        idle_bin, walk,        walk_bin};
+  const std::string host_stem = host.stem().generic_string();
+  const std::string idle_stem = idle.stem().generic_string();
+  const std::string walk_stem = walk.stem().generic_string();
+  const fs::path host_bin = host.parent_path() / (host_stem + ".bin");
+  const fs::path idle_bin = idle.parent_path() / (idle_stem + ".bin");
+  const fs::path walk_bin = walk.parent_path() / (walk_stem + ".bin");
+  const fs::path host_textures_dir = host.parent_path() / "textures";
+
+  const std::vector<fs::path> required = {host, idle, walk};
   for (const fs::path& path : required) {
     if (!fs::is_regular_file(path)) {
       std::fprintf(stdout,
-                   "SKIP real Chocomel Import: missing %s "
-                   "(set BLUNDER_DOGWALK_GAME_ROOT)\n",
+                   "SKIP external character companion pack Import: missing %s\n",
                    path.generic_string().c_str());
       return;
     }
   }
 
-  std::fprintf(stdout, "RUN real Chocomel Import from %s\n",
-               game_root.generic_string().c_str());
+  std::fprintf(stdout, "RUN external character companion pack Import from %s\n",
+               host.generic_string().c_str());
   ensureLogger();
   MeshImportSettings settings{};
   settings.animations = true;
 
-  // A: the disconnected DogWalk files attach only through multi-select.
+  // A: disconnected files attach only through multi-select.
   const fs::path batch_project = makeTempProject();
   FileSystem batch_file_system;
   FileSystemInitInfo batch_fs_init{};
@@ -1063,7 +1071,7 @@ void importRealDogWalkChocomelSources() {
       batch_import_service.importExternalFiles(batch_paths, "assets/Meshes",
                                                settings);
 
-  expect_true("real Chocomel batch returns successful host Mesh",
+  expect_true("external pack batch returns successful host Mesh",
               !batch_results.empty() && batch_results[0].success);
   size_t mesh_descriptor_count = 0;
   for (const auto& entry :
@@ -1074,22 +1082,24 @@ void importRealDogWalkChocomelSources() {
       ++mesh_descriptor_count;
     }
   }
-  expect_true("real Chocomel batch creates exactly one Mesh descriptor",
+  expect_true("external pack batch creates exactly one Mesh descriptor",
               mesh_descriptor_count == 1);
-  expect_true("real Chocomel batch creates no LOOP Mesh descriptors",
+  expect_true("external pack batch creates no companion Mesh descriptors",
               !fs::exists(batch_project / "Assets" / "Meshes" /
-                          "LOOP-chocomel-idle.mesh.yaml") &&
+                          (idle_stem + ".mesh.yaml")) &&
                   !fs::exists(batch_project / "Assets" / "Meshes" /
-                              "LOOP-chocomel-walk.mesh.yaml"));
-  expect_true("real Chocomel host Mesh persists its bin sidecar",
-              fs::exists(batch_project / "Resources" / "Models" /
-                         "Chocomel" / host_bin.filename()));
-  expect_true("real Chocomel batch registers idle clip by companion stem",
+                              (walk_stem + ".mesh.yaml")));
+  if (fs::is_regular_file(host_bin)) {
+    expect_true("external pack host Mesh persists its bin sidecar",
+                fs::exists(batch_project / "Resources" / "Models" /
+                           host_stem / host_bin.filename()));
+  }
+  expect_true("external pack batch registers idle clip by companion stem",
               fs::exists(batch_project / "Assets" / "Meshes" /
-                         "LOOP-chocomel-idle.animation.yaml"));
-  expect_true("real Chocomel batch registers walk clip by companion stem",
+                         (idle_stem + ".animation.yaml")));
+  expect_true("external pack batch registers walk clip by companion stem",
               fs::exists(batch_project / "Assets" / "Meshes" /
-                         "LOOP-chocomel-walk.animation.yaml"));
+                         (walk_stem + ".animation.yaml")));
   const auto expect_registered_clip =
       [&](const fs::path& descriptor_path, const char* read_label,
           const char* parse_label, const char* registry_label) {
@@ -1113,45 +1123,49 @@ void importRealDogWalkChocomelSources() {
         }
       };
   expect_registered_clip(
-      batch_project / "Assets" / "Meshes" /
-          "LOOP-chocomel-idle.animation.yaml",
-      "real Chocomel idle clip descriptor is readable",
-      "real Chocomel idle clip descriptor parses",
-      "real Chocomel idle clip is registered by GUID");
+      batch_project / "Assets" / "Meshes" / (idle_stem + ".animation.yaml"),
+      "external pack idle clip descriptor is readable",
+      "external pack idle clip descriptor parses",
+      "external pack idle clip is registered by GUID");
   expect_registered_clip(
-      batch_project / "Assets" / "Meshes" /
-          "LOOP-chocomel-walk.animation.yaml",
-      "real Chocomel walk clip descriptor is readable",
-      "real Chocomel walk clip descriptor parses",
-      "real Chocomel walk clip is registered by GUID");
+      batch_project / "Assets" / "Meshes" / (walk_stem + ".animation.yaml"),
+      "external pack walk clip descriptor is readable",
+      "external pack walk clip descriptor parses",
+      "external pack walk clip is registered by GUID");
 
   const fs::path batch_companions =
-      batch_project / "Resources" / "Models" / "Chocomel" / "companions";
-  expect_true("real Chocomel batch persists idle glTF and bin",
-              fs::exists(batch_companions / idle.filename()) &&
-                  fs::exists(batch_companions / idle_bin.filename()) &&
-                  fs::file_size(batch_companions / idle_bin.filename()) ==
-                      fs::file_size(idle_bin));
-  expect_true("real Chocomel batch persists walk glTF and bin",
-              fs::exists(batch_companions / walk.filename()) &&
-                  fs::exists(batch_companions / walk_bin.filename()) &&
-                  fs::file_size(batch_companions / walk_bin.filename()) ==
-                      fs::file_size(walk_bin));
+      batch_project / "Resources" / "Models" / host_stem / "companions";
+  expect_true("external pack batch persists idle glTF",
+              fs::exists(batch_companions / idle.filename()));
+  if (fs::is_regular_file(idle_bin)) {
+    expect_true("external pack batch persists idle bin",
+                fs::exists(batch_companions / idle_bin.filename()) &&
+                    fs::file_size(batch_companions / idle_bin.filename()) ==
+                        fs::file_size(idle_bin));
+  }
+  expect_true("external pack batch persists walk glTF",
+              fs::exists(batch_companions / walk.filename()));
+  if (fs::is_regular_file(walk_bin)) {
+    expect_true("external pack batch persists walk bin",
+                fs::exists(batch_companions / walk_bin.filename()) &&
+                    fs::file_size(batch_companions / walk_bin.filename()) ==
+                        fs::file_size(walk_bin));
+  }
 
   eastl::string batch_mesh_yaml;
   expect_true(
-      "real Chocomel batch Mesh descriptor is readable",
+      "external pack batch Mesh descriptor is readable",
       batch_file_system.readText(batch_project / "Assets" / "Meshes" /
-                                     "Chocomel.mesh.yaml",
+                                     (host_stem + ".mesh.yaml"),
                                  batch_mesh_yaml));
   MeshAssetDescriptor batch_mesh_descriptor{};
-  expect_true("real Chocomel batch Mesh descriptor parses",
+  expect_true("external pack batch Mesh descriptor parses",
               AssetYaml::parseMeshDescriptor(batch_mesh_yaml,
                                              batch_mesh_descriptor));
-  expect_true("real Chocomel batch records both companion sources",
+  expect_true("external pack batch records both companion sources",
               batch_mesh_descriptor.companion_animation_sources.size() == 2);
 
-  // B: importing only the disconnected host must not discover world animations.
+  // B: importing only the disconnected host must not discover unrelated clips.
   const fs::path disconnected_project = makeTempProject();
   FileSystem disconnected_file_system;
   FileSystemInitInfo disconnected_fs_init{};
@@ -1170,40 +1184,41 @@ void importRealDogWalkChocomelSources() {
   const eastl::vector<ImportResult> disconnected_results =
       disconnected_import_service.importExternalFiles(
           host_only, "assets/Meshes", settings);
-  expect_true("real disconnected Chocomel host Import succeeds",
+  expect_true("external disconnected host Import succeeds",
               !disconnected_results.empty() &&
                   disconnected_results[0].success);
-  expect_true("real disconnected Chocomel host attaches no companions",
+  expect_true("external disconnected host attaches no companions",
               !disconnected_results.empty() &&
                   disconnected_results[0].companion_animation_paths.empty());
-  expect_true("real disconnected Chocomel host registers no LOOP clips",
+  expect_true("external disconnected host registers no companion clips",
               !fs::exists(disconnected_project / "Assets" / "Meshes" /
-                          "LOOP-chocomel-idle.animation.yaml") &&
+                          (idle_stem + ".animation.yaml")) &&
                   !fs::exists(disconnected_project / "Assets" / "Meshes" /
-                              "LOOP-chocomel-walk.animation.yaml"));
+                              (walk_stem + ".animation.yaml")));
 
   eastl::string disconnected_mesh_yaml;
   expect_true(
-      "real disconnected Chocomel Mesh descriptor is readable",
+      "external disconnected Mesh descriptor is readable",
       disconnected_file_system.readText(
-          disconnected_project / "Assets" / "Meshes" / "Chocomel.mesh.yaml",
+          disconnected_project / "Assets" / "Meshes" /
+              (host_stem + ".mesh.yaml"),
           disconnected_mesh_yaml));
   MeshAssetDescriptor disconnected_mesh_descriptor{};
-  expect_true("real disconnected Chocomel Mesh descriptor parses",
+  expect_true("external disconnected Mesh descriptor parses",
               AssetYaml::parseMeshDescriptor(disconnected_mesh_yaml,
                                              disconnected_mesh_descriptor));
-  expect_true("real disconnected Chocomel descriptor has no companions",
+  expect_true("external disconnected descriptor has no companions",
               disconnected_mesh_descriptor.companion_animation_sources.empty());
 
-  // C: copy the same real files into the supported near-disk layout and verify
+  // C: copy the same files into the supported near-disk layout and verify
   // that a single host selection discovers the two sibling child folders.
   const fs::path co_located_root =
       fs::temp_directory_path() /
-      ("blunder_real_chocomel_near_disk_" +
+      ("blunder_external_pack_near_disk_" +
        std::to_string(static_cast<unsigned long long>(
            std::chrono::steady_clock::now().time_since_epoch().count())));
   const fs::path co_located_host =
-      co_located_root / "chocomel" / host.filename();
+      co_located_root / "hero" / host.filename();
   const fs::path co_located_idle =
       co_located_root / "idle" / idle.filename();
   const fs::path co_located_walk =
@@ -1212,16 +1227,21 @@ void importRealDogWalkChocomelSources() {
   fs::create_directories(co_located_idle.parent_path());
   fs::create_directories(co_located_walk.parent_path());
   fs::copy_file(host, co_located_host);
-  fs::copy_file(host_bin, co_located_host.parent_path() / host_bin.filename());
-  fs::create_directories(co_located_host.parent_path() / "textures");
-  fs::copy_file(host_normal, co_located_host.parent_path() / "textures" /
-                                    host_normal.filename());
-  fs::copy_file(host_albedo, co_located_host.parent_path() / "textures" /
-                                    host_albedo.filename());
+  if (fs::is_regular_file(host_bin)) {
+    fs::copy_file(host_bin, co_located_host.parent_path() / host_bin.filename());
+  }
+  if (fs::is_directory(host_textures_dir)) {
+    fs::copy(host_textures_dir, co_located_host.parent_path() / "textures",
+             fs::copy_options::recursive);
+  }
   fs::copy_file(idle, co_located_idle);
-  fs::copy_file(idle_bin, co_located_idle.parent_path() / idle_bin.filename());
+  if (fs::is_regular_file(idle_bin)) {
+    fs::copy_file(idle_bin, co_located_idle.parent_path() / idle_bin.filename());
+  }
   fs::copy_file(walk, co_located_walk);
-  fs::copy_file(walk_bin, co_located_walk.parent_path() / walk_bin.filename());
+  if (fs::is_regular_file(walk_bin)) {
+    fs::copy_file(walk_bin, co_located_walk.parent_path() / walk_bin.filename());
+  }
 
   const fs::path co_located_project = makeTempProject();
   FileSystem co_located_file_system;
@@ -1241,27 +1261,28 @@ void importRealDogWalkChocomelSources() {
   const eastl::vector<ImportResult> co_located_results =
       co_located_import_service.importExternalFiles(
           co_located_host_only, "assets/Meshes", settings);
-  expect_true("real co-located Chocomel host Import succeeds",
+  expect_true("external co-located host Import succeeds",
               !co_located_results.empty() && co_located_results[0].success);
-  expect_true("real co-located Chocomel host attaches two companions",
+  expect_true("external co-located host attaches two companions",
               !co_located_results.empty() &&
                   co_located_results[0].companion_animation_paths.size() == 2);
-  expect_true("real co-located Chocomel registers both LOOP clips",
+  expect_true("external co-located registers both companion clips",
               fs::exists(co_located_project / "Assets" / "Meshes" /
-                         "LOOP-chocomel-idle.animation.yaml") &&
+                         (idle_stem + ".animation.yaml")) &&
                   fs::exists(co_located_project / "Assets" / "Meshes" /
-                             "LOOP-chocomel-walk.animation.yaml"));
+                             (walk_stem + ".animation.yaml")));
   eastl::string co_located_mesh_yaml;
   expect_true(
-      "real co-located Chocomel Mesh descriptor is readable",
+      "external co-located Mesh descriptor is readable",
       co_located_file_system.readText(
-          co_located_project / "Assets" / "Meshes" / "Chocomel.mesh.yaml",
+          co_located_project / "Assets" / "Meshes" /
+              (host_stem + ".mesh.yaml"),
           co_located_mesh_yaml));
   MeshAssetDescriptor co_located_mesh_descriptor{};
-  expect_true("real co-located Chocomel Mesh descriptor parses",
+  expect_true("external co-located Mesh descriptor parses",
               AssetYaml::parseMeshDescriptor(co_located_mesh_yaml,
                                              co_located_mesh_descriptor));
-  expect_true("real co-located Chocomel descriptor records two companions",
+  expect_true("external co-located descriptor records two companions",
               co_located_mesh_descriptor.companion_animation_sources.size() ==
                   2);
 
@@ -1365,8 +1386,8 @@ void standaloneCompanionOnlyImportRegistersClips() {
       ("blunder_standalone_companion_import_" +
        std::to_string(static_cast<unsigned long long>(
            std::chrono::steady_clock::now().time_since_epoch().count())));
-  const fs::path idle = external_root / "LOOP-chocomel-idle.gltf";
-  const fs::path walk = external_root / "LOOP-chocomel-walk.gltf";
+  const fs::path idle = external_root / "LOOP-hero-idle.gltf";
+  const fs::path walk = external_root / "LOOP-hero-walk.gltf";
   writeTextFile(idle, kCompanionLoopGltf);
   writeTextFile(walk, kCompanionAnimOnlyGltf);
 
@@ -1396,15 +1417,15 @@ void standaloneCompanionOnlyImportRegistersClips() {
               results.size() >= 2);
   expect_true("standalone idle clip descriptor exists in selected folder",
               fs::exists(project / "Assets" / "Meshes" /
-                         "LOOP-chocomel-idle.animation.yaml"));
+                         "LOOP-hero-idle.animation.yaml"));
   expect_true("standalone walk clip descriptor exists in selected folder",
               fs::exists(project / "Assets" / "Meshes" /
-                         "LOOP-chocomel-walk.animation.yaml"));
+                         "LOOP-hero-walk.animation.yaml"));
   expect_true("standalone companions create no Mesh descriptors",
               !fs::exists(project / "Assets" / "Meshes" /
-                          "LOOP-chocomel-idle.mesh.yaml") &&
+                          "LOOP-hero-idle.mesh.yaml") &&
                   !fs::exists(project / "Assets" / "Meshes" /
-                              "LOOP-chocomel-walk.mesh.yaml"));
+                              "LOOP-hero-walk.mesh.yaml"));
 
   MeshImportSettings disabled{};
   disabled.animations = false;
@@ -1425,7 +1446,7 @@ void standaloneCompanionOnlyImportRegistersClips() {
   expect_true("animations=false skips orphan companion clips",
               disabled_results.empty() &&
                   !fs::exists(disabled_project / "Assets" / "Meshes" /
-                              "LOOP-chocomel-idle.animation.yaml"));
+                              "LOOP-hero-idle.animation.yaml"));
 
   disabled_import.shutdown();
   disabled_registry.shutdown();
@@ -1812,7 +1833,7 @@ void singleMeshImportDiscoversNearDiskCompanions() {
            std::chrono::steady_clock::now().time_since_epoch().count())));
 
   const fs::path host_path =
-      external_root / "assets" / "char" / "chocomel" / "Chocomel.gltf";
+      external_root / "assets" / "char" / "hero" / "Hero.gltf";
   const fs::path idle_path =
       external_root / "assets" / "char" / "animations" / "LOOP-idle.gltf";
   const fs::path walk_path =
@@ -1820,7 +1841,7 @@ void singleMeshImportDiscoversNearDiskCompanions() {
   const fs::path deep_disconnected =
       external_root / "assets" / "char" / "animations" / "world" / "deep.gltf";
   const fs::path co_located_stub =
-      external_root / "assets" / "char" / "chocomel" / "not_a_companion.gltf";
+      external_root / "assets" / "char" / "hero" / "not_a_companion.gltf";
 
   writeSkinnedMeshHostGltfFixture(host_path);
   writeTextFile(idle_path, kCompanionLoopGltf);
@@ -1875,10 +1896,10 @@ void singleMeshImportDiscoversNearDiskCompanions() {
                          "LOOP-walk.animation.yaml"));
 
   const fs::path idle_intermediate =
-      project / "Resources" / "Models" / "Chocomel" / "companions" /
+      project / "Resources" / "Models" / "Hero" / "companions" /
       "LOOP-idle.gltf";
   const fs::path walk_intermediate =
-      project / "Resources" / "Models" / "Chocomel" / "companions" /
+      project / "Resources" / "Models" / "Hero" / "companions" /
       "LOOP-walk.gltf";
   expect_true("single-mesh near-disk persists companion Intermediates",
               !enabled_results.empty() &&
@@ -1897,7 +1918,7 @@ void singleMeshImportDiscoversNearDiskCompanions() {
   eastl::string mesh_yaml;
   expect_true("single-mesh near-disk mesh descriptor is readable",
               file_system.readText(project / "Assets" / "Meshes" /
-                                       "Chocomel.mesh.yaml",
+                                       "Hero.mesh.yaml",
                                    mesh_yaml));
   MeshAssetDescriptor mesh_descriptor{};
   expect_true("single-mesh near-disk mesh descriptor parses",
@@ -3585,7 +3606,7 @@ void reimportCompanionClipPreservesGuidAndRefreshesYaml() {
       ("blunder_reimport_companion_anim_" +
        std::to_string(static_cast<unsigned long long>(
            std::chrono::steady_clock::now().time_since_epoch().count())));
-  const fs::path host_path = external_root / "Chocomel.gltf";
+  const fs::path host_path = external_root / "Hero.gltf";
   const fs::path companion_path = external_root / "LOOP-idle.gltf";
   writeSkinnedMeshHostGltfFixture(host_path);
   writeTextFile(companion_path, kCompanionLoopGltf);
@@ -3633,7 +3654,7 @@ void reimportCompanionClipPreservesGuidAndRefreshesYaml() {
   eastl::string mesh_yaml;
   expect_true("companion reimport fixture: read mesh descriptor",
               file_system.readText(
-                  project / "Assets" / "Meshes" / "Chocomel.mesh.yaml",
+                  project / "Assets" / "Meshes" / "Hero.mesh.yaml",
                   mesh_yaml));
   MeshAssetDescriptor mesh_descriptor{};
   expect_true("companion reimport fixture: parse mesh descriptor",
@@ -4007,7 +4028,7 @@ int main() {
   companionAnimationGltfMultiSelectBatchPairing();
   importExternalFilesPairsCompanionsIntoMeshImport();
   importExternalBufferCompanionPersistsSidecarAndExtractsClip();
-  importRealDogWalkChocomelSources();
+  importExternalCharacterCompanionPack();
   multiHostBatchDoesNotRediscoverOrphanCompanions();
   standaloneCompanionOnlyImportRegistersClips();
   deleteAssetRemovesMeshWithoutDependents();

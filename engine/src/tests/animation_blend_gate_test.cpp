@@ -242,6 +242,6 @@ int main() {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;
   }
-  std::printf("dogwalk_phase2_blend_gate_test OK\n");
+  std::printf("animation_blend_gate_test OK\n");
   return 0;
 }

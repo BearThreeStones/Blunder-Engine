@@ -105,7 +105,7 @@ void cooked_final_flag_routes_gpu_path() {
 void high_joint_index_is_not_skipped() {
   using namespace Blunder;
 
-  expect_true("gpu skin joint cap covers Chocomel 318",
+  expect_true("gpu skin joint cap covers 318+ joint rig",
               k_max_gpu_skin_joints >= 318u);
   expect_true("gpu skin joint cap is 512", k_max_gpu_skin_joints == 512u);
 
@@ -228,35 +228,81 @@ void clipStyleNodeLocal(const cgltf_node* node, Blunder::BoneTransform& out) {
   out.scale = transformScaleGltfToEngine(scale_gltf);
 }
 
-void chocomel_rest_identity() {
+void skinned_test_rig_rest_identity() {
   using namespace Blunder;
 
-  const char* env_root = std::getenv("BLUNDER_DOGWALK_PROJECT_ROOT");
-  if (env_root == nullptr || env_root[0] == '\0') {
-    env_root = std::getenv("BLUNDER_PRODUCT_ROOT");
-  }
-  if (env_root == nullptr || env_root[0] == '\0') {
-    std::fprintf(stdout,
-                 "SKIP chocomel rest identity (set BLUNDER_DOGWALK_PROJECT_ROOT "
-                 "or BLUNDER_PRODUCT_ROOT)\n");
-    return;
-  }
-  const std::filesystem::path project_root(env_root);
   const std::string model_path =
-      (project_root / "Resources" / "Models" / "Chocomel" / "Chocomel.gltf")
+      (std::filesystem::path(BLUNDER_REPO_ROOT) /
+       "engine/Resources/Fixtures/skinned_test_rig/skinned_test_rig.gltf")
           .generic_string();
   const char* path = model_path.c_str();
   cgltf_options options{};
   cgltf_data* data = nullptr;
   const cgltf_result parse_result = cgltf_parse_file(&options, path, &data);
+  expect_true("skinned_test_rig gltf parsed",
+              parse_result == cgltf_result_success && data != nullptr);
   if (parse_result != cgltf_result_success || data == nullptr) {
-    std::fprintf(stdout, "SKIP chocomel rest identity (missing or parse %d: %s)\n",
+    return;
+  }
+  const cgltf_result buffer_result = cgltf_load_buffers(&options, data, path);
+  expect_true("skinned_test_rig buffers and skins loaded",
+              buffer_result == cgltf_result_success && data->skins_count > 0);
+  if (buffer_result != cgltf_result_success || data->skins_count == 0) {
+    cgltf_free(data);
+    return;
+  }
+
+  Skeleton skeleton;
+  populateSkeletonFromSkin(&data->skins[0], skeleton);
+  expect_true("skinned_test_rig has bones within gpu cap",
+              skeleton.getBoneCount() > 0 &&
+                  skeleton.getBoneCount() <= k_max_gpu_skin_joints);
+
+  // skinned_test_rig.gltf places Hips at glTF (0, 1, 0) and bakes both inverse
+  // bind matrices with glTF translation (-0.5, -1, 0), so rest skinning yields
+  // an exact (-0.5, 0, 0) translation in engine space (and matches global * IBM).
+  const Mat4 expected_rest =
+      glm::translate(Mat4(1.0f), Vec3(-0.5f, 0.0f, 0.0f));
+  float max_off = 0.0f;
+  float max_consistency_off = 0.0f;
+  for (size_t i = 0; i < skeleton.getBoneCount(); ++i) {
+    const Mat4 skin = skeleton.getBoneSkinMatrix(i);
+    const Mat4 expected_skin =
+        skeleton.getBoneGlobalPoseMatrix(i) * skeleton.getBoneInverseBind(i);
+    max_off = std::max(max_off, mat4_max_abs_delta(skin, expected_rest));
+    max_consistency_off =
+        std::max(max_consistency_off, mat4_max_abs_delta(skin, expected_skin));
+  }
+  expect_true("skinned_test_rig rest palette matches expected rest bind",
+              max_off < 1e-4f);
+  expect_true("skinned_test_rig skin matrix matches global * IBM",
+              max_consistency_off < 1e-4f);
+  cgltf_free(data);
+}
+
+void external_rig_rest_identity() {
+  using namespace Blunder;
+
+  const char* env_gltf = std::getenv("BLUNDER_SKINNING_BENCH_GLTF");
+  if (env_gltf == nullptr || env_gltf[0] == '\0') {
+    std::fprintf(stdout,
+                 "SKIP external rig rest identity (set BLUNDER_SKINNING_BENCH_GLTF)\n");
+    return;
+  }
+  const std::string model_path(env_gltf);
+  const char* path = model_path.c_str();
+  cgltf_options options{};
+  cgltf_data* data = nullptr;
+  const cgltf_result parse_result = cgltf_parse_file(&options, path, &data);
+  if (parse_result != cgltf_result_success || data == nullptr) {
+    std::fprintf(stdout,
+                 "SKIP external rig rest identity (missing or parse %d: %s)\n",
                  static_cast<int>(parse_result), path);
     return;
   }
   const cgltf_result buffer_result = cgltf_load_buffers(&options, data, path);
   if (buffer_result != cgltf_result_success || data->skins_count == 0) {
-    std::fprintf(stderr, "FAIL chocomel load_buffers/skins\n");
+    std::fprintf(stderr, "FAIL external rig load_buffers/skins\n");
     ++g_failures;
     cgltf_free(data);
     return;
@@ -265,8 +311,8 @@ void chocomel_rest_identity() {
   cgltf_skin* skin = &data->skins[0];
   Skeleton skeleton;
   populateSkeletonFromSkin(skin, skeleton);
-  expect_true("rig skin joint count 318 within gpu cap",
-              skin->joints_count == 318 && skeleton.getBoneCount() >= 318 &&
+  expect_true("external rig skin joint count within gpu cap",
+              skin->joints_count > 0 &&
                   skeleton.getBoneCount() <= k_max_gpu_skin_joints);
 
   float max_off = 0.0f;
@@ -280,7 +326,7 @@ void chocomel_rest_identity() {
     }
   }
   std::fprintf(stderr,
-               "chocomel rest max_off_identity=%.6f worst=%s idx=%zu\n",
+               "external rig rest max_off_identity=%.6f worst=%s idx=%zu\n",
                max_off, skeleton.getBoneName(worst).c_str(), worst);
 
   const int hips = skeleton.findBoneIndex("hips");
@@ -288,13 +334,13 @@ void chocomel_rest_identity() {
   const int body = skeleton.findBoneIndex("body");
   auto dump_bone = [&](const char* label, int index) {
     if (index < 0) {
-      std::fprintf(stderr, "chocomel %s missing\n", label);
+      std::fprintf(stderr, "external rig %s missing\n", label);
       return;
     }
     const BoneTransform rest = skeleton.getBoneRestLocal(static_cast<size_t>(index));
     const Mat4 skin_m = skeleton.getBoneSkinMatrix(static_cast<size_t>(index));
     std::fprintf(stderr,
-                 "chocomel %s rest T=(%.5f,%.5f,%.5f) Qxyzw=(%.5f,%.5f,%.5f,%.5f) "
+                 "external rig %s rest T=(%.5f,%.5f,%.5f) Qxyzw=(%.5f,%.5f,%.5f,%.5f) "
                  "S=(%.5f,%.5f,%.5f) skin_off=%.6f parent=%d\n",
                  label, rest.translation.x, rest.translation.y, rest.translation.z,
                  rest.rotation.x, rest.rotation.y, rest.rotation.z, rest.rotation.w,
@@ -331,7 +377,7 @@ void chocomel_rest_identity() {
       trs_worst_name = node->name != nullptr ? node->name : "";
     }
   }
-  std::fprintf(stderr, "chocomel clip-style vs decompose max_off=%.6f worst=%s\n",
+  std::fprintf(stderr, "external rig clip-style vs decompose max_off=%.6f worst=%s\n",
                max_trs_vs_decompose, trs_worst_name);
 
   Skeleton rest_ibm = skeleton;
@@ -344,25 +390,31 @@ void chocomel_rest_identity() {
         rest_ibm_off,
         mat4_max_abs_delta(rest_ibm.getBoneSkinMatrix(i), Mat4(1.0f)));
   }
-  std::fprintf(stderr, "chocomel rest-derived IBM max_off_identity=%.6f\n",
+  std::fprintf(stderr, "external rig rest-derived IBM max_off_identity=%.6f\n",
                rest_ibm_off);
 
-  cgltf_mesh* head_mesh = nullptr;
+  const char* target_mesh_name = std::getenv("BLUNDER_SKINNING_BENCH_MESH");
+  cgltf_mesh* target_mesh = nullptr;
   for (cgltf_size i = 0; i < data->meshes_count; ++i) {
-    if (data->meshes[i].name != nullptr &&
-        std::strcmp(data->meshes[i].name, "GEO-chocomel-head") == 0) {
-      head_mesh = &data->meshes[i];
+    if (target_mesh_name != nullptr && target_mesh_name[0] != '\0') {
+      if (data->meshes[i].name != nullptr &&
+          std::strcmp(data->meshes[i].name, target_mesh_name) == 0) {
+        target_mesh = &data->meshes[i];
+        break;
+      }
+    } else if (data->meshes[i].primitives_count > 0) {
+      target_mesh = &data->meshes[i];
       break;
     }
   }
-  if (head_mesh != nullptr && head_mesh->primitives_count > 0) {
+  if (target_mesh != nullptr && target_mesh->primitives_count > 0) {
     eastl::vector<MeshVertex> bind_vertices;
     eastl::vector<uint32_t> indices;
-    expect_true("read GEO-chocomel-head",
-                readGltfPrimitiveGeometry(head_mesh->primitives[0], bind_vertices,
+    expect_true("read external rig mesh",
+                readGltfPrimitiveGeometry(target_mesh->primitives[0], bind_vertices,
                                           indices));
     MeshSkinData skin_data;
-    const cgltf_primitive& primitive = head_mesh->primitives[0];
+    const cgltf_primitive& primitive = target_mesh->primitives[0];
     const cgltf_attribute* joints_attribute = nullptr;
     const cgltf_attribute* weights_attribute = nullptr;
     for (cgltf_size a = 0; a < primitive.attributes_count; ++a) {
@@ -406,7 +458,7 @@ void chocomel_rest_identity() {
         }
       }
       std::fprintf(stderr,
-                   "chocomel head CPU rest vs bind max_delta=%.5f v=%zu bind=(%.3f,"
+                   "external rig mesh CPU rest vs bind max_delta=%.5f v=%zu bind=(%.3f,"
                    "%.3f,%.3f) skinned=(%.3f,%.3f,%.3f) n=%zu\n",
                    max_delta, worst_v, bind_vertices[worst_v].position.x,
                    bind_vertices[worst_v].position.y,
@@ -415,7 +467,7 @@ void chocomel_rest_identity() {
                    skinned.empty() ? 0.0f : skinned[worst_v].position.y,
                    skinned.empty() ? 0.0f : skinned[worst_v].position.z,
                    bind_vertices.size());
-      expect_true("chocomel head rest skin stays near bind", max_delta < 0.05f);
+      expect_true("external rig mesh rest skin stays near bind", max_delta < 0.05f);
 
       auto aabb_extent = [](const eastl::vector<MeshVertex>& verts) {
         if (verts.empty()) {
@@ -453,7 +505,7 @@ void chocomel_rest_identity() {
           }
         }
         std::fprintf(stderr,
-                     "chocomel %s palette_off=%.5f head_delta=%.5f extent=%.5f "
+                     "external rig %s palette_off=%.5f mesh_delta=%.5f extent=%.5f "
                      "bind_extent=%.5f worst=(%.3f,%.3f,%.3f)\n",
                      label, palette_off, pose_delta, aabb_extent(posed_verts),
                      bind_extent,
@@ -492,10 +544,10 @@ void chocomel_rest_identity() {
         }
       };
 
-      auto load_clip = [](const char* path, AnimationClipData& clip) -> bool {
-        std::ifstream in(path, std::ios::binary);
+      auto load_clip = [](const char* clip_path, AnimationClipData& clip) -> bool {
+        std::ifstream in(clip_path, std::ios::binary);
         if (!in) {
-          std::fprintf(stderr, "skip clip %s (open)\n", path);
+          std::fprintf(stderr, "skip clip %s (open)\n", clip_path);
           return false;
         }
         const std::string text((std::istreambuf_iterator<char>(in)),
@@ -504,38 +556,34 @@ void chocomel_rest_identity() {
         return AssetYaml::parseAnimationClipData(yaml, clip);
       };
 
-      const std::filesystem::path anim_dir =
-          project_root / "Resources" / "Animations" / "Chocomel";
-      AnimationClipData idle;
-      if (load_clip((anim_dir / "LOOP-chocomel-idle.anim.yaml")
-                        .generic_string()
-                        .c_str(),
-                    idle)) {
-        convert_clip(idle);
-        sampleClipOntoSkeleton(skeleton, idle, 0.0f);
-        report_pose("idle t=0 converted", skeleton);
-      }
-      AnimationClipData walk;
-      if (load_clip((anim_dir / "LOOP-chocomel-walk.anim.yaml")
-                        .generic_string()
-                        .c_str(),
-                    walk)) {
-        convert_clip(walk);
-        sampleClipOntoSkeleton(skeleton, walk, 0.2f);
-        report_pose("walk t=0.2 converted", skeleton);
-        AnimationClipData walk_raw;
-        if (load_clip((anim_dir / "LOOP-chocomel-walk.anim.yaml")
-                          .generic_string()
-                          .c_str(),
-                      walk_raw)) {
-          sampleClipOntoSkeleton(skeleton, walk_raw, 0.2f);
-          report_pose("walk t=0.2 UNCONVERTED", skeleton);
+      const char* env_anim_dir = std::getenv("BLUNDER_SKINNING_BENCH_ANIM_DIR");
+      if (env_anim_dir != nullptr && env_anim_dir[0] != '\0') {
+        const std::filesystem::path anim_dir(env_anim_dir);
+        AnimationClipData idle;
+        if (load_clip((anim_dir / "idle.anim.yaml").generic_string().c_str(),
+                      idle)) {
+          convert_clip(idle);
+          sampleClipOntoSkeleton(skeleton, idle, 0.0f);
+          report_pose("idle t=0 converted", skeleton);
+        }
+        AnimationClipData walk;
+        if (load_clip((anim_dir / "walk.anim.yaml").generic_string().c_str(),
+                      walk)) {
+          convert_clip(walk);
+          sampleClipOntoSkeleton(skeleton, walk, 0.2f);
+          report_pose("walk t=0.2 converted", skeleton);
+          AnimationClipData walk_raw;
+          if (load_clip((anim_dir / "walk.anim.yaml").generic_string().c_str(),
+                        walk_raw)) {
+            sampleClipOntoSkeleton(skeleton, walk_raw, 0.2f);
+            report_pose("walk t=0.2 UNCONVERTED", skeleton);
+          }
         }
       }
     }
   }
 
-  expect_true("chocomel rest palette near identity", max_off < 0.05f);
+  expect_true("external rig rest palette near identity", max_off < 0.05f);
   cgltf_free(data);
 }
 
@@ -571,7 +619,8 @@ int main() {
   pack_skinned_vertices_preserves_influences();
   palette_joint_columns_are_64_bytes();
   palette_column_blend_matches_glm_mul();
-  chocomel_rest_identity();
+  skinned_test_rig_rest_identity();
+  external_rig_rest_identity();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);

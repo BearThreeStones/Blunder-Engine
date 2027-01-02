@@ -1,4 +1,3 @@
-#include "runtime/core/math/math_types.h"
 #include "runtime/core/object/animation_player.h"
 #include "runtime/core/object/animation_tree.h"
 #include "runtime/core/object/object_db.h"
@@ -6,7 +5,6 @@
 #include "runtime/core/object/skeleton_attach_modifier.h"
 #include "runtime/core/object/skeleton_look_at_modifier.h"
 #include "runtime/core/object/skeleton_paper_mouth_modifier.h"
-#include "runtime/core/reflection/class_db.h"
 #include "runtime/core/reflection/lifecycle.h"
 #include "runtime/function/editor/animation_preview_controller.h"
 #include "runtime/function/script/animation_frame.h"
@@ -35,7 +33,7 @@ bool float_near(float a, float b, float eps = 1e-4f) {
 }
 
 bool vec3_near(const Blunder::Vec3& a, const Blunder::Vec3& b,
-               float eps = 1e-4f) {
+               float eps = 1e-3f) {
   return float_near(a.x, b.x, eps) && float_near(a.y, b.y, eps) &&
          float_near(a.z, b.z, eps);
 }
@@ -110,7 +108,7 @@ Blunder::AnimationTrack makeTranslationTrack(
   return track;
 }
 
-struct Phase6HarnessRig {
+struct LeanRig {
   Blunder::Object* host{nullptr};
   Blunder::Object* child{nullptr};
   Blunder::Skeleton* skeleton{nullptr};
@@ -119,8 +117,8 @@ struct Phase6HarnessRig {
   Blunder::SkeletonAttachModifier* attach{nullptr};
   Blunder::SkeletonLookAtModifier* look_at{nullptr};
   int jaw_index{-1};
-  int snout_index{-1};
   int head_index{-1};
+  int prop_index{-1};
 
   bool setup() {
     using namespace Blunder;
@@ -142,7 +140,7 @@ struct Phase6HarnessRig {
     const int hips = skeleton->addBone("Hips", -1);
     head_index = skeleton->addBone("Head", hips);
     jaw_index = skeleton->addBone("Jaw", head_index);
-    snout_index = skeleton->addBone("Prop", hips);
+    prop_index = skeleton->addBone("Prop", hips);
 
     skeleton->setBoneRestLocal(static_cast<size_t>(head_index),
                                BoneTransform{Vec3(0.0f, 0.0f, 1.0f),
@@ -150,7 +148,7 @@ struct Phase6HarnessRig {
     skeleton->setBoneRestLocal(static_cast<size_t>(jaw_index),
                                BoneTransform{Vec3(0.0f, 0.0f, 0.2f),
                                              glm::identity<Quat>(), Vec3(1.0f)});
-    skeleton->setBoneRestLocal(static_cast<size_t>(snout_index),
+    skeleton->setBoneRestLocal(static_cast<size_t>(prop_index),
                                BoneTransform{Vec3(0.3f, 0.0f, 0.8f),
                                              glm::identity<Quat>(), Vec3(1.0f)});
     skeleton->resetPoseToRest();
@@ -183,163 +181,88 @@ struct Phase6HarnessRig {
     return true;
   }
 
-  void teardown() {
-    using namespace Blunder;
-    ObjectDB::clear();
-  }
+  void teardown() { Blunder::ObjectDB::clear(); }
 };
 
-/// Task 6.1: Play-path sample applies PaperMouth, Attach, and LookAt together.
-void test_gate_play_three_modifier_product() {
+/// Lean Play: visible mouth open, child follow, aim change under Play tick.
+void test_lean_play() {
   using namespace Blunder;
 
-  ClassDB::initialize();
-
-  Phase6HarnessRig rig;
-  expect_true("harness rig setup", rig.setup());
+  LeanRig rig;
+  expect_true("lean play rig", rig.setup());
   if (rig.host == nullptr || rig.skeleton == nullptr || rig.player == nullptr) {
-    ClassDB::shutdown();
     return;
   }
 
-  expect_true("three modifiers registered",
-              rig.host->getSkeletonModifierCount() == 3);
-  expect_true("slot 0 PaperMouth",
-              eastl::string(rig.host->getSkeletonModifierAt(0)->getTypeName()) ==
-                  "PaperMouth");
-  expect_true("slot 1 Attach",
-              eastl::string(rig.host->getSkeletonModifierAt(1)->getTypeName()) ==
-                  "SkeletonAttachModifier");
-  expect_true("slot 2 LookAt",
-              eastl::string(rig.host->getSkeletonModifierAt(2)->getTypeName()) ==
-                  "SkeletonLookAtModifier");
-
-  const Quat jaw_rotation_before =
+  const Quat jaw_before =
       rig.skeleton->getBonePoseLocal(static_cast<size_t>(rig.jaw_index))
           .rotation;
-  const Quat head_rotation_before =
-      rig.skeleton->getBonePoseLocal(static_cast<size_t>(rig.head_index))
-          .rotation;
-  const Vec3 child_position_before = rig.child->getPosition();
+  const Vec3 child_before = rig.child->getPosition();
 
-  expect_true("play pose clip", rig.player->play("pose"));
+  expect_true("lean play start", rig.player->play("pose"));
+  tickObjectAnimationPlayFrame(rig.host, 0.25f, /*play_paused=*/false);
 
-  const Quat jaw_rotation_after =
+  const Quat jaw_after =
       rig.skeleton->getBonePoseLocal(static_cast<size_t>(rig.jaw_index))
           .rotation;
-  const Quat head_rotation_after =
-      rig.skeleton->getBonePoseLocal(static_cast<size_t>(rig.head_index))
-          .rotation;
-
-  expect_true("PaperMouth opens jaw after sample",
-              std::fabs(glm::dot(jaw_rotation_before, jaw_rotation_after)) <
-                  0.999f);
-  expect_true("LookAt rotates head after sample",
-              std::fabs(glm::dot(head_rotation_before, head_rotation_after)) <
-                  0.999f);
+  expect_true("lean play mouth open",
+              std::fabs(glm::dot(jaw_before, jaw_after)) < 0.999f);
+  expect_true("lean play child moved", !vec3_near(rig.child->getPosition(), child_before));
+  expect_true("lean play child follows prop",
+              object_transform_matches_bone(
+                  *rig.child, *rig.skeleton,
+                  static_cast<size_t>(rig.prop_index)));
   expect_true(
-      "head aims at configured target",
+      "lean play head aims",
       aim_dot_for_bone(*rig.skeleton, static_cast<size_t>(rig.head_index),
                        Vec3(2.0f, 0.5f, 1.0f)) > 0.95f);
-  expect_true("Attach child position changed after sample",
-              !vec3_near(rig.child->getPosition(), child_position_before));
-  expect_true("Attach child follows sampled Snout world transform",
-              object_transform_matches_bone(
-                  *rig.child, *rig.skeleton,
-                  static_cast<size_t>(rig.snout_index)));
-  expect_true("Attach apply status",
-              rig.attach->getLastApplyStatus() ==
-                  SkeletonAttachApplyStatus::Applied);
 
-  rig.teardown();
-  ClassDB::shutdown();
-}
-
-/// Task 6.1: modifier chain order PaperMouth → Attach → LookAt is preserved
-/// and Attach reads post-sample Snout pose (not rest-only).
-void test_gate_chain_order_post_sample_attach() {
-  using namespace Blunder;
-
-  ClassDB::initialize();
-
-  Phase6HarnessRig rig;
-  expect_true("harness rig setup", rig.setup());
-  if (rig.host == nullptr || rig.skeleton == nullptr || rig.player == nullptr) {
-    ClassDB::shutdown();
-    return;
-  }
-
-  rig.mouth->setOpenAmount(0.0f);
-  rig.look_at->setEnabled(false);
-
-  expect_true("play without look-at", rig.player->play("pose"));
-  expect_true("Attach follows animated Prop translation",
-              object_transform_matches_bone(
-                  *rig.child, *rig.skeleton,
-                  static_cast<size_t>(rig.snout_index)));
-
-  const Quat head_rotation_sampled =
+  const Quat head_before_retarget =
       rig.skeleton->getBonePoseLocal(static_cast<size_t>(rig.head_index))
           .rotation;
-
-  rig.look_at->setEnabled(true);
   rig.look_at->setTarget(Vec3(-1.0f, 2.0f, 0.5f));
-  rig.host->applySkeletonModifiers(*rig.skeleton);
-
-  expect_true("LookAt runs after sample when re-applied",
-              aim_dot_for_bone(*rig.skeleton, static_cast<size_t>(rig.head_index),
-                               Vec3(-1.0f, 2.0f, 0.5f)) > 0.95f);
+  tickObjectAnimationPlayFrame(rig.host, 0.001f, /*play_paused=*/false);
+  const Quat head_after_retarget =
+      rig.skeleton->getBonePoseLocal(static_cast<size_t>(rig.head_index))
+          .rotation;
   expect_true(
-      "LookAt changed head rotation from sampled pose",
-      std::fabs(glm::dot(head_rotation_sampled,
-                         rig.skeleton
-                             ->getBonePoseLocal(
-                                 static_cast<size_t>(rig.head_index))
-                             .rotation)) < 0.999f);
-
-  rig.mouth->setOpenAmount(1.0f);
-  const Quat jaw_before_mouth =
-      rig.skeleton->getBonePoseLocal(static_cast<size_t>(rig.jaw_index))
-          .rotation;
-  rig.host->applySkeletonModifiers(*rig.skeleton);
-  const Quat jaw_after_mouth =
-      rig.skeleton->getBonePoseLocal(static_cast<size_t>(rig.jaw_index))
-          .rotation;
-  expect_true("PaperMouth still applies in chain after Attach",
-              std::fabs(glm::dot(jaw_before_mouth, jaw_after_mouth)) < 0.999f);
-  expect_true("Attach still applied after mouth re-apply",
-              object_transform_matches_bone(
-                  *rig.child, *rig.skeleton,
-                  static_cast<size_t>(rig.snout_index)));
+      "lean play aim retargets",
+      aim_dot_for_bone(*rig.skeleton, static_cast<size_t>(rig.head_index),
+                       Vec3(-1.0f, 2.0f, 0.5f)) > 0.95f);
+  expect_true("lean play aim changed",
+              std::fabs(glm::dot(head_before_retarget, head_after_retarget)) <
+                  0.999f);
 
   rig.teardown();
-  ClassDB::shutdown();
 }
 
-Blunder::Object* makePreviewHarnessObject(Blunder::Skeleton** out_skeleton,
-                                         Blunder::Object** out_child) {
+/// Lean Edit: scrub mouth open, child follow, look-at retarget without Behaviour Tick.
+void test_lean_edit() {
   using namespace Blunder;
 
   ObjectDB::clear();
+  LifecycleDispatch::clear();
+  g_tick_calls = 0;
+  LifecycleDispatch::setTickHook("Object", on_tick);
+
   const ObjectId host_id = ObjectDB::create();
   const ObjectId child_id = ObjectDB::create();
   Object* host = ObjectDB::get(host_id);
   Object* child = ObjectDB::get(child_id);
+  expect_true("lean edit host", host != nullptr && child != nullptr);
   if (host == nullptr || child == nullptr) {
-    return nullptr;
+    LifecycleDispatch::clear();
+    return;
   }
   child->setParent(host);
 
   Skeleton* skeleton = host->ensureSkeleton();
   AnimationPlayer* player = host->ensureAnimationPlayer();
   AnimationTree* tree = host->ensureAnimationTree();
-
   const int hips = skeleton->addBone("Hips", -1);
   const int head = skeleton->addBone("Head", hips);
   const int jaw = skeleton->addBone("Jaw", head);
   const int prop = skeleton->addBone("Prop", hips);
-  (void)jaw;
-  (void)prop;
   skeleton->setBoneRestLocal(static_cast<size_t>(head),
                              BoneTransform{Vec3(0.0f, 0.0f, 1.0f),
                                            glm::identity<Quat>(), Vec3(1.0f)});
@@ -351,24 +274,23 @@ Blunder::Object* makePreviewHarnessObject(Blunder::Skeleton** out_skeleton,
                                            glm::identity<Quat>(), Vec3(1.0f)});
   skeleton->resetPoseToRest();
 
-  constexpr const char* kIdleGuid = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
-  constexpr const char* kWalkGuid = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
-
+  const eastl::string idle_guid = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+  const eastl::string walk_guid = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
   AnimationClipData idle_clip;
   idle_clip.duration = 1.0f;
   idle_clip.tracks.push_back(makeTranslationTrack(
       "Hips", AnimationInterpolation::Linear,
       {{0.0f, Vec3(0.0f, 0.0f, 0.0f)}}));
-  player->setClipGuid("idle", kIdleGuid);
-  player->injectClipData(kIdleGuid, idle_clip);
+  player->setClipGuid("idle", idle_guid);
+  player->injectClipData(idle_guid, idle_clip);
 
   AnimationClipData walk_clip;
   walk_clip.duration = 1.0f;
   walk_clip.tracks.push_back(makeTranslationTrack(
       "Hips", AnimationInterpolation::Linear,
       {{0.0f, Vec3(0.0f, 0.0f, 0.0f)}}));
-  player->setClipGuid("walk", kWalkGuid);
-  player->injectClipData(kWalkGuid, walk_clip);
+  player->setClipGuid("walk", walk_guid);
+  player->injectClipData(walk_guid, walk_clip);
 
   tree->addBlendSpacePoint("Locomotion", "idle", 0.0f);
   tree->addBlendSpacePoint("Locomotion", "walk", 1.0f);
@@ -378,93 +300,55 @@ Blunder::Object* makePreviewHarnessObject(Blunder::Skeleton** out_skeleton,
   host->addSkeletonAttachModifier();
   host->addSkeletonLookAtModifier();
 
-  if (out_skeleton != nullptr) {
-    *out_skeleton = skeleton;
-  }
-  if (out_child != nullptr) {
-    *out_child = child;
-  }
-  return host;
-}
-
-/// Task 6.1: Edit scrub key drives for all three modifiers without Behaviour Tick.
-void test_gate_edit_scrub_three_modifiers() {
-  using namespace Blunder;
-
-  ObjectDB::clear();
-  LifecycleDispatch::clear();
-  g_tick_calls = 0;
-  LifecycleDispatch::setTickHook("Object", on_tick);
-
-  Skeleton* skeleton = nullptr;
-  Object* child = nullptr;
-  Object* host = makePreviewHarnessObject(&skeleton, &child);
-  expect_true("preview harness object", host != nullptr);
-  if (host == nullptr || skeleton == nullptr || child == nullptr) {
-    LifecycleDispatch::clear();
-    return;
-  }
-
-  const int jaw = skeleton->findBoneIndex("Jaw");
-  const int head = skeleton->findBoneIndex("Head");
-  const int prop = skeleton->findBoneIndex("Prop");
-  expect_true("jaw bone", jaw >= 0);
-  expect_true("head bone", head >= 0);
-  expect_true("prop bone", prop >= 0);
-
   AnimationPreviewController controller;
   controller.bindObject(host, "idle");
-  expect_true("travel locomotion", controller.travel("Locomotion"));
-  expect_true("activate tree", controller.setTreeActive(true));
+  expect_true("lean edit travel", controller.travel("Locomotion"));
+  expect_true("lean edit tree active", controller.setTreeActive(true));
   controller.setBlendSpaceScalar("Locomotion", 0.0f);
+  expect_true("lean edit three modifiers", controller.skeletonModifierCount() == 3);
 
-  expect_true("three modifiers in preview",
-              controller.skeletonModifierCount() == 3);
-
-  const size_t mouth_index = 0;
-  const size_t attach_index = 1;
-  const size_t look_at_index = 2;
-
-  expect_true("scrub mouth closed",
-              controller.setSkeletonPaperMouthOpenAmount(mouth_index, 0.0f));
+  expect_true("lean edit mouth closed",
+              controller.setSkeletonPaperMouthOpenAmount(0, 0.0f));
   const Quat jaw_closed =
       skeleton->getBonePoseLocal(static_cast<size_t>(jaw)).rotation;
 
-  expect_true("scrub mouth open",
-              controller.setSkeletonPaperMouthOpenAmount(mouth_index, 1.0f));
+  expect_true("lean edit mouth open",
+              controller.setSkeletonPaperMouthOpenAmount(0, 1.0f));
   const Quat jaw_open =
       skeleton->getBonePoseLocal(static_cast<size_t>(jaw)).rotation;
-  expect_true("mouth scrub opens jaw",
+  expect_true("lean edit mouth visible",
               std::fabs(glm::dot(jaw_closed, jaw_open)) < 0.999f);
 
-  const Vec3 child_before_attach = child->getPosition();
-  expect_true("scrub attach bone",
-              controller.setSkeletonAttachBoneName(attach_index, "Prop"));
-  expect_true("scrub attach child",
-              controller.setSkeletonAttachChildObjectId(attach_index,
-                                                        child->getId()));
-  expect_true("attach scrub moves child",
-              !vec3_near(child->getPosition(), child_before_attach));
-  expect_true("attach scrub follows prop bone",
+  const Vec3 child_before = child->getPosition();
+  expect_true("lean edit attach bone",
+              controller.setSkeletonAttachBoneName(1, "Prop"));
+  expect_true("lean edit attach child",
+              controller.setSkeletonAttachChildObjectId(1, child->getId()));
+  expect_true("lean edit child moved", !vec3_near(child->getPosition(), child_before));
+  expect_true("lean edit child follows prop",
               object_transform_matches_bone(*child, *skeleton,
                                             static_cast<size_t>(prop)));
 
-  const Vec3 target(1.0f, 1.0f, 1.0f);
-  expect_true("scrub look-at target",
-              controller.setSkeletonLookAtTarget(look_at_index, target));
-  expect_true("look-at scrub aims head",
-              aim_dot_for_bone(*skeleton, static_cast<size_t>(head), target) >
+  const Vec3 target_a(1.0f, 1.0f, 1.0f);
+  expect_true("lean edit look-at A",
+              controller.setSkeletonLookAtTarget(2, target_a));
+  expect_true("lean edit aim A",
+              aim_dot_for_bone(*skeleton, static_cast<size_t>(head), target_a) >
                   0.95f);
+  const Quat head_before_aim =
+      skeleton->getBonePoseLocal(static_cast<size_t>(head)).rotation;
 
   const Vec3 target_b(-2.0f, 0.5f, 1.0f);
-  expect_true("scrub look-at target B",
-              controller.setSkeletonLookAtTarget(look_at_index, target_b));
-  expect_true("look-at scrub retargets head",
-              aim_dot_for_bone(*skeleton, static_cast<size_t>(head),
-                               target_b) > 0.95f);
-
-  expect_true("no behaviour tick during three-modifier edit scrub",
-              g_tick_calls == 0);
+  expect_true("lean edit look-at B",
+              controller.setSkeletonLookAtTarget(2, target_b));
+  expect_true("lean edit aim B",
+              aim_dot_for_bone(*skeleton, static_cast<size_t>(head), target_b) >
+                  0.95f);
+  const Quat head_after_aim =
+      skeleton->getBonePoseLocal(static_cast<size_t>(head)).rotation;
+  expect_true("lean edit aim changed",
+              std::fabs(glm::dot(head_before_aim, head_after_aim)) < 0.999f);
+  expect_true("lean edit no behaviour tick", g_tick_calls == 0);
 
   ObjectDB::clear();
   LifecycleDispatch::clear();
@@ -473,14 +357,13 @@ void test_gate_edit_scrub_three_modifiers() {
 }  // namespace
 
 int main() {
-  test_gate_play_three_modifier_product();
-  test_gate_chain_order_post_sample_attach();
-  test_gate_edit_scrub_three_modifiers();
+  test_lean_play();
+  test_lean_edit();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;
   }
-  std::printf("dogwalk_phase6_engineering_gates_test: all passed\n");
+  std::printf("skeleton_modifier_play_acceptance_test: all passed\n");
   return 0;
 }

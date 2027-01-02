@@ -219,6 +219,6 @@ int main() {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;
   }
-  std::printf("dogwalk_phase7_engineering_gates_test OK\n");
+  std::printf("animation_tree_canvas_gates_test OK\n");
   return 0;
 }

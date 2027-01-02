@@ -57,10 +57,10 @@ int main() {
     auto argv = makeArgv(args);
     const EditorSessionLaunch opts = resolveEditorSessionLaunch(
         static_cast<int>(argv.size()), argv.data(), true,
-        fs::path("E:/Dev/Blunder-Engine"));
+        fs::path("C:/Workspace/Blunder-Engine"));
     expect_true("debug compiled root ok", opts.ok);
     expect_true("debug root used",
-                opts.project_root == fs::path("E:/Dev/Blunder-Engine"));
+                opts.project_root == fs::path("C:/Workspace/Blunder-Engine"));
   }
 
   {
@@ -69,7 +69,7 @@ int main() {
     auto argv = makeArgv(args);
     const EditorSessionLaunch opts = resolveEditorSessionLaunch(
         static_cast<int>(argv.size()), argv.data(), true,
-        fs::path("E:/Dev/Blunder-Engine"));
+        fs::path("C:/Workspace/Blunder-Engine"));
     expect_true("cli root wins over debug", opts.ok);
     expect_true("cli root used",
                 opts.project_root == fs::path("C:/Games/Demo"));
@@ -91,7 +91,7 @@ int main() {
     auto argv = makeArgv(args);
     const EditorSessionLaunch opts = resolveEditorSessionLaunch(
         static_cast<int>(argv.size()), argv.data(), true,
-        fs::path("E:/Dev/Blunder-Engine"));
+        fs::path("C:/Workspace/Blunder-Engine"));
     expect_true("headless debug compiled root ok", opts.ok);
     expect_true("headless debug flag", opts.headless);
   }
@@ -131,7 +131,7 @@ int main() {
     auto argv = makeArgv(args);
     const EditorSessionLaunch opts = resolveEditorSessionLaunch(
         static_cast<int>(argv.size()), argv.data(), true,
-        fs::path("E:/Dev/Blunder-Engine"));
+        fs::path("C:/Workspace/Blunder-Engine"));
     expect_true("debug mcp without root fails", !opts.ok);
     expect_true("debug mcp code",
                 opts.failure_code == k_request_launch_project_root_required);
@@ -178,7 +178,7 @@ int main() {
     auto argv = makeArgv(args);
     const EditorSessionLaunch opts = resolveEditorSessionLaunch(
         static_cast<int>(argv.size()), argv.data(), true,
-        fs::path("E:/Dev/Blunder-Engine"));
+        fs::path("C:/Workspace/Blunder-Engine"));
     expect_true("mcp-attach no root ok", opts.ok);
     expect_true("mcp-attach kind",
                 opts.adapter == MachineAdapterKind::mcp_attach);
