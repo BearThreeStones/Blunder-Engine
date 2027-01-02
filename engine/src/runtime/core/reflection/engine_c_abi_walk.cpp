@@ -40,7 +40,7 @@ int blunder_walk_submit(const BlunderWalkDrive* drive) {
   }
   WalkDrive next{};
   next.active = true;
-  next.dog_cap = drive->dog_cap;
+  next.follower_cap = drive->follower_cap;
   next.accel = drive->accel;
   next.turn_angle = drive->turn_angle;
   next.turn_full = drive->turn_full;
@@ -50,10 +50,10 @@ int blunder_walk_submit(const BlunderWalkDrive* drive) {
   next.tether_max = drive->tether_max;
   next.sag_gone = drive->sag_gone;
   next.spring_power = drive->spring_power;
-  next.kid_walk = drive->kid_walk;
+  next.leader_walk = drive->leader_walk;
   next.pull_start = drive->pull_start;
   next.pull_full = drive->pull_full;
-  next.kid_pull_cap = drive->kid_pull_cap;
+  next.leader_pull_cap = drive->leader_pull_cap;
   next.slide_cap = drive->slide_cap;
   next.pull_back_past = drive->pull_back_past;
   next.yank_fall = drive->yank_fall;

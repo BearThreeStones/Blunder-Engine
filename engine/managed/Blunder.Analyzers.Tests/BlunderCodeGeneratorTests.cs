@@ -23,10 +23,10 @@ public sealed class BlunderCodeGeneratorTests
     {
         var files = new AdditionalText[]
         {
-            new InMemoryAdditionalText("E:/proj/README.md", "# Hello"),
-            new InMemoryAdditionalText("E:/proj/Assets/Scenes/main.scene.asset.bak-1", "{}"),
-            new InMemoryAdditionalText("E:/proj/.blunder/cache/cached.scene.asset", "{\"entities\":[{\"name\":\"Ignored\"}]}"),
-            new InMemoryAdditionalText("E:/proj/Resources/source/raw.scene.asset", "{\"entities\":[{\"name\":\"Ignored\"}]}"),
+            new InMemoryAdditionalText("/virtual/proj/README.md", "# Hello"),
+            new InMemoryAdditionalText("/virtual/proj/Assets/Scenes/main.scene.asset.bak-1", "{}"),
+            new InMemoryAdditionalText("/virtual/proj/.blunder/cache/cached.scene.asset", "{\"entities\":[{\"name\":\"Ignored\"}]}"),
+            new InMemoryAdditionalText("/virtual/proj/Resources/source/raw.scene.asset", "{\"entities\":[{\"name\":\"Ignored\"}]}"),
         };
 
         Compilation comp = GeneratorTestHelper.CreateCompilation(new[] { "public class Dummy { }" });
@@ -51,7 +51,7 @@ public sealed class BlunderCodeGeneratorTests
 
         var files = new AdditionalText[]
         {
-            new InMemoryAdditionalText("E:/proj/.blunder/asset_registry.yaml", registryYaml),
+            new InMemoryAdditionalText("/virtual/proj/.blunder/asset_registry.yaml", registryYaml),
         };
 
         Compilation comp = GeneratorTestHelper.CreateCompilation(new[]
@@ -121,10 +121,10 @@ public sealed class BlunderCodeGeneratorTests
 
         var files = new AdditionalText[]
         {
-            new InMemoryAdditionalText("E:/proj/Assets/Scenes/main.scene.asset", scene1),
-            new InMemoryAdditionalText("E:/proj/Assets/Scenes/sub.scene.asset", scene2),
-            new InMemoryAdditionalText("E:/proj/Assets/Scenes/broken.scene.asset", malformedScene),
-            new InMemoryAdditionalText("E:/proj/Assets/Audio/world_audio.yaml", worldAudio),
+            new InMemoryAdditionalText("/virtual/proj/Assets/Scenes/main.scene.asset", scene1),
+            new InMemoryAdditionalText("/virtual/proj/Assets/Scenes/sub.scene.asset", scene2),
+            new InMemoryAdditionalText("/virtual/proj/Assets/Scenes/broken.scene.asset", malformedScene),
+            new InMemoryAdditionalText("/virtual/proj/Assets/Audio/world_audio.yaml", worldAudio),
         };
 
         Compilation comp = GeneratorTestHelper.CreateCompilation(new[]
@@ -189,13 +189,13 @@ public sealed class BlunderCodeGeneratorTests
 
         var order1 = new AdditionalText[]
         {
-            new InMemoryAdditionalText("E:/proj/Assets/Scenes/a.scene.asset", sceneA),
-            new InMemoryAdditionalText("E:/proj/Assets/Scenes/b.scene.asset", sceneB),
+            new InMemoryAdditionalText("/virtual/proj/Assets/Scenes/a.scene.asset", sceneA),
+            new InMemoryAdditionalText("/virtual/proj/Assets/Scenes/b.scene.asset", sceneB),
         };
         var order2 = new AdditionalText[]
         {
-            new InMemoryAdditionalText("E:/proj/Assets/Scenes/b.scene.asset", sceneB),
-            new InMemoryAdditionalText("E:/proj/Assets/Scenes/a.scene.asset", sceneA),
+            new InMemoryAdditionalText("/virtual/proj/Assets/Scenes/b.scene.asset", sceneB),
+            new InMemoryAdditionalText("/virtual/proj/Assets/Scenes/a.scene.asset", sceneA),
         };
 
         var (r1, out1, d1) = GeneratorTestHelper.RunGenerator(GeneratorTestHelper.CreateCompilation(new[] { "class C {}" }), order1);
@@ -232,7 +232,7 @@ public sealed class BlunderCodeGeneratorTests
         var files = new AdditionalText[]
         {
             new InMemoryAdditionalText(
-                "E:/proj/Assets/Scenes/main.scene.asset",
+                "/virtual/proj/Assets/Scenes/main.scene.asset",
                 """{ "entities": [ { "name": "Hero", "groups": ["Player"] } ] }"""),
         };
 
@@ -267,7 +267,7 @@ public sealed class BlunderCodeGeneratorTests
         var files = new AdditionalText[]
         {
             new InMemoryAdditionalText(
-                "E:/proj/Assets/Scenes/main.scene.asset",
+                "/virtual/proj/Assets/Scenes/main.scene.asset",
                 """{ "entities": [ { "name": "Hero", "groups": ["Player"] } ] }"""),
         };
 

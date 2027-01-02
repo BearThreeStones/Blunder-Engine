@@ -154,7 +154,7 @@ class BLUNDER_CORE_API RenderSystem final {
   /// `budget_override` 0 uses MeshLoader::gpuBudget(); ~0u drains the pending queue.
   bool pumpMeshLoader(SceneInstance* scene_instance, uint32_t budget_override = 0);
   /// Finish CPU mesh Jobs and upload every pending GpuMesh. Used so Play's first
-  /// presented frames are not 50 ticks of full se-world GPU-driven packs.
+  /// presented frames are not 50 ticks of full large-scene GPU-driven packs.
   uint32_t drainGpuMeshUploads(SceneInstance* scene_instance);
   GpuMesh* getOrUploadGpuMesh(const MeshAsset* mesh_asset);
   GpuMesh* getOrUploadGpuMeshByKey(const eastl::string& cache_key,
@@ -228,7 +228,7 @@ class BLUNDER_CORE_API RenderSystem final {
   bool hasMeshDraw(EntityId entity_id) const;
   bool removeMeshDraw(EntityId entity_id);
   /// Bump when the GPU-driven draw *set* changes (add/remove/material). Pose
-  /// patches update packed instances in place and must not bump, or se-world
+  /// patches update packed instances in place and must not bump, or large-scene
   /// copy/sort/pack runs every walk frame.
   void bumpGpuDrivenDrawGeneration() { ++m_gpu_driven_draw_generation; }
   uint64_t gpuDrivenDrawGeneration() const { return m_gpu_driven_draw_generation; }

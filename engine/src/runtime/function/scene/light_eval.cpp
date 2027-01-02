@@ -40,7 +40,7 @@ bool sceneIsCentimetreWorld(const SceneInstance& scene) {
 
 bool sceneDrawnMeshIsCentimetre(const SceneInstance& scene) {
   // Light gizmos ask once per light. Walking every mesh renderer each time
-  // was ~500 ms/frame on se-world (143 lights x 11k meshes) in Debug.
+  // was ~500 ms/frame on a large test scene (143 lights x 11k meshes) in Debug.
   struct Cache {
     const SceneInstance* scene{nullptr};
     uint64_t generation{0};

@@ -38,7 +38,7 @@ namespace Blunder {
 
 namespace {
 
-// SE-world (~10k entities) player AppInit + first GPU-driven tick exceeds the
+// Large test scene (~10k entities) player AppInit + first GPU-driven tick exceeds the
 // old 15s Play ready wait. Mesh-preview stills also cap at 256 forward draws.
 constexpr int k_play_start_timeout_ms = 180000;
 constexpr int k_play_frame_timeout_ms = 120000;

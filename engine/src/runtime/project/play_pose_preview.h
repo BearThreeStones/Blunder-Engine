@@ -25,7 +25,7 @@ using PlayPoseOverlayMap = eastl::unordered_map<eastl::string, PlayPoseLocalTrs>
 /// Named Play-entry entities only (omit unnamed runtime spawns).
 BLUNDER_CORE_API void collectPlayPoses(const SceneInstance& scene, PlayIpcPosesRecord& out);
 /// Play-IPC path: first snapshot sends cameras / CCTs / skinned meshes, then
-/// only named entities whose local TRS changed. se-world is ~10k names; sending
+/// only named entities whose local TRS changed. A large test scene is ~10k names; sending
 /// all of them every frame was ~1.5 MB of JSON and ~200 ms outside the tick.
 BLUNDER_CORE_API void collectChangedPlayPoses(const SceneInstance& scene, PlayIpcPosesRecord& out);
 BLUNDER_CORE_API void collectPlayPosesFromActiveScene(const SceneSystem* scenes,

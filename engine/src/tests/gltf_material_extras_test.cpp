@@ -249,7 +249,7 @@ void resolvePolicy() {
       resolveImportedMetallicFactor(0.0f, none, nullptr) < 0.01f);
   expect_true("roughness-only helper",
               metallicRoughnessUriIsRoughnessOnly(
-                  "resources/se-world/pine_leaves_roughness_01.png"));
+                  "resources/test-scene/pine_leaves_roughness_01.png"));
   expect_true("packed orm helper false",
               !metallicRoughnessUriIsRoughnessOnly("packed_orm.png"));
   expect_true("roughness atlas helper ignores non-roughness",
@@ -359,7 +359,7 @@ material_rules:
 void maskPromotion() {
   using namespace Blunder;
   Asset::Meta tex_meta;
-  tex_meta.virtual_path = "resources/se-world/pine_leaves_albedo_01.png";
+  tex_meta.virtual_path = "resources/test-scene/pine_leaves_albedo_01.png";
   auto albedo = eastl::make_shared<Texture2DAsset>(
       eastl::move(tex_meta), 1u, 1u, 4u, eastl::vector<uint8_t>{1, 1, 1, 1});
   Asset::Meta mat_meta;

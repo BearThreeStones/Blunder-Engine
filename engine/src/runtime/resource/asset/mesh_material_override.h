@@ -32,7 +32,7 @@ BLUNDER_CORE_API void applyMeshMaterialOverride(
     const MeshOverrideTextureResolver& resolve_texture);
 
 /// Overlay the sparse bag onto a private MaterialAsset clone when the bag is
-/// non-empty. Empty overlay returns `source` so SE-world skips copying cooks.
+/// non-empty. Empty overlay returns `source` so large scenes skip copying cooks.
 BLUNDER_CORE_API eastl::shared_ptr<MeshAsset> instantiateMeshWithMaterialOverride(
     const eastl::shared_ptr<MeshAsset>& source,
     const MeshAssetDescriptor& descriptor, AssetManager* assets,

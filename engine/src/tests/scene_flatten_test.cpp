@@ -316,7 +316,7 @@ std::string twoMeshPlateauLibraryGltf() {
   "scenes": [{ "name": "LI-stone_plateau_001", "nodes": [0, 1] }],
   "nodes": [
     { "name": "GEO-stone_plateau_001", "mesh": 0 },
-    { "name": "GEO-stone_plateau_snow_001", "mesh": 1, "translation": [0, 0.16, 0] }
+    { "name": "GEO-stone_plateau_cap_001", "mesh": 1, "translation": [0, 0.16, 0] }
   ]
 }
 )");
@@ -351,13 +351,13 @@ void testStonePlateauLibraryExpandsDeckGeo() {
   const SceneEntityDefinition* instance = findEntity(scene, "LI-stone_plateau_001");
   const SceneEntityDefinition* body = findEntity(scene, "GEO-stone_plateau_001");
   const SceneEntityDefinition* deck =
-      findEntity(scene, "GEO-stone_plateau_snow_001");
+      findEntity(scene, "GEO-stone_plateau_cap_001");
   expect_true("plateau instance grouping",
               instance != nullptr && instance->mesh_virtual_path.empty());
   expect_true("plateau body GEO restored",
               body != nullptr && !body->mesh_virtual_path.empty() &&
                   body->parent_name == "LI-stone_plateau_001");
-  expect_true("plateau snow deck GEO restored",
+  expect_true("plateau cap deck GEO restored",
               deck != nullptr && !deck->mesh_virtual_path.empty() &&
                   deck->parent_name == "LI-stone_plateau_001");
   expect_true("plateau body and deck are distinct meshes",
@@ -412,15 +412,15 @@ std::string twoMeshWallLibraryGltf() {
   "scenes": [{ "name": "LI-stone_wall_004", "nodes": [0, 1] }],
   "nodes": [
     { "name": "GEO-stone_wall_004", "mesh": 0 },
-    { "name": "GEO-stone_wall_snow_004", "mesh": 1, "translation": [0.06, -0.05, 0] }
+    { "name": "GEO-stone_wall_cap_004", "mesh": 1, "translation": [0.06, -0.05, 0] }
   ]
 }
 )");
 }
 
-void testStoneWallLibraryExpandsSnowGeo() {
+void testStoneWallLibraryExpandsCapGeo() {
   using namespace Blunder;
-  const fs::path root = makeTempRoot("wallsnow");
+  const fs::path root = makeTempRoot("wallcap");
   writeTextFile(root / "assets" / "lib" / "stone_walls" / "stone_walls" /
                     "LI-stone_wall_004.gltf",
                 twoMeshWallLibraryGltf());
@@ -447,29 +447,29 @@ void testStoneWallLibraryExpandsSnowGeo() {
   expect_true("wall bake ok", stats.success);
   const SceneEntityDefinition* instance = findEntity(scene, "LI-stone_wall_004");
   const SceneEntityDefinition* body = findEntity(scene, "GEO-stone_wall_004");
-  const SceneEntityDefinition* snow =
-      findEntity(scene, "GEO-stone_wall_snow_004");
-  const SceneEntityDefinition* snow_edge =
-      findEntity(scene, "GEO-stone_wall_snow_004_1");
+  const SceneEntityDefinition* cap =
+      findEntity(scene, "GEO-stone_wall_cap_004");
+  const SceneEntityDefinition* cap_edge =
+      findEntity(scene, "GEO-stone_wall_cap_004_1");
   expect_true("wall instance grouping",
               instance != nullptr && instance->mesh_virtual_path.empty());
   expect_true("wall body GEO restored",
               body != nullptr && !body->mesh_virtual_path.empty() &&
                   body->parent_name == "LI-stone_wall_004");
-  expect_true("wall snow GEO restored",
-              snow != nullptr && !snow->mesh_virtual_path.empty() &&
-                  snow->parent_name == "LI-stone_wall_004");
-  expect_true("wall snow edge primitive restored",
-              snow_edge != nullptr && !snow_edge->mesh_virtual_path.empty() &&
-                  snow_edge->parent_name == "LI-stone_wall_004");
-  expect_true("wall body and snow are distinct meshes",
-              body != nullptr && snow != nullptr &&
-                  body->mesh_virtual_path != snow->mesh_virtual_path);
-  expect_true("wall snow prims are distinct meshes",
-              snow != nullptr && snow_edge != nullptr &&
-                  snow->mesh_virtual_path != snow_edge->mesh_virtual_path);
-  expect_true("wall snow keeps local offset",
-              snow != nullptr && std::fabs(snow->position.x - 0.06f) < 1e-4f);
+  expect_true("wall cap GEO restored",
+              cap != nullptr && !cap->mesh_virtual_path.empty() &&
+                  cap->parent_name == "LI-stone_wall_004");
+  expect_true("wall cap edge primitive restored",
+              cap_edge != nullptr && !cap_edge->mesh_virtual_path.empty() &&
+                  cap_edge->parent_name == "LI-stone_wall_004");
+  expect_true("wall body and cap are distinct meshes",
+              body != nullptr && cap != nullptr &&
+                  body->mesh_virtual_path != cap->mesh_virtual_path);
+  expect_true("wall cap prims are distinct meshes",
+              cap != nullptr && cap_edge != nullptr &&
+                  cap->mesh_virtual_path != cap_edge->mesh_virtual_path);
+  expect_true("wall cap keeps local offset",
+              cap != nullptr && std::fabs(cap->position.x - 0.06f) < 1e-4f);
   fs::remove_all(root);
 }
 
@@ -761,7 +761,7 @@ void testColBakeAttachesOnImport() {
                 triangleGltfNodes(
                     R"([
                       { "name": "COL-ground", "mesh": 0 },
-                      { "name": "COL-snow_detection", "mesh": 0 },
+                      { "name": "COL-zone_detection", "mesh": 0 },
                       { "name": "GEO-ground", "mesh": 0, "translation": [1, 0, 0] }
                     ])",
                     "set", "[0, 1, 2]"));
@@ -814,7 +814,7 @@ void testColBakeAttachesOnImport() {
   expect_true("2.1 COL no MeshRenderer",
               isValid(col_ground) && col_scene.getMeshRenderer(col_ground) == nullptr);
   expect_true("2.1 detection COL skipped",
-              !isValid(col_scene.findEntityByName("COL-snow_detection")));
+              !isValid(col_scene.findEntityByName("COL-zone_detection")));
   expect_true("2.1 at least one renderer", liveMeshRendererCount(col_scene) >= 1u);
 
   SceneInstance extras_scene;
@@ -1338,7 +1338,7 @@ int main() {
   testMissingIdAliasAndGameplayGroups();
   testNestedLibraryAndMissingFile();
   testStonePlateauLibraryExpandsDeckGeo();
-  testStoneWallLibraryExpandsSnowGeo();
+  testStoneWallLibraryExpandsCapGeo();
   testMetresAndNegativeScale();
   testBakerBakesColColliders();
   testBakerBakesPrimitiveCollisionInfo();

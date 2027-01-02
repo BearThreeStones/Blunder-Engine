@@ -8,7 +8,7 @@ namespace Blunder {
 /// The engine applies this. It does not own game-specific tuning numbers.
 struct WalkDrive final {
   bool active{false};
-  float dog_cap{0.0f};
+  float follower_cap{0.0f};
   float accel{0.0f};
   float turn_angle{0.0f};
   float turn_full{1.0f};
@@ -18,10 +18,10 @@ struct WalkDrive final {
   float tether_max{0.0f};
   float sag_gone{0.0f};
   float spring_power{0.0f};
-  float kid_walk{0.0f};
+  float leader_walk{0.0f};
   float pull_start{0.0f};
   float pull_full{0.0f};
-  float kid_pull_cap{0.0f};
+  float leader_pull_cap{0.0f};
   float slide_cap{0.0f};
   float pull_back_past{0.0f};
   float yank_fall{0.0f};

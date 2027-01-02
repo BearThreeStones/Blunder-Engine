@@ -616,7 +616,7 @@ void RenderSystem::tickVulkan(float delta_time, uint32_t target_width,
     ++s_play_draw_log;
   }
   // Idle editor and idle Play share this. A pose write or a camera move
-  // still records. Re-recording se-world while the follow camera and the
+  // still records. Re-recording a large test scene while the follow camera and the
   // characters are still is the Debug frame cost.
   const uint64_t light_fingerprint =
       computeSceneLightFingerprint(frame_state.lighting_scene);

@@ -339,7 +339,7 @@ public unsafe struct BlunderNativeAbi
 [StructLayout(LayoutKind.Sequential)]
 public struct BlunderWalkDrive
 {
-    public float dog_cap;
+    public float follower_cap;
     public float accel;
     public float turn_angle;
     public float turn_full;
@@ -349,10 +349,10 @@ public struct BlunderWalkDrive
     public float tether_max;
     public float sag_gone;
     public float spring_power;
-    public float kid_walk;
+    public float leader_walk;
     public float pull_start;
     public float pull_full;
-    public float kid_pull_cap;
+    public float leader_pull_cap;
     public float slide_cap;
     public float pull_back_past;
     public float yank_fall;

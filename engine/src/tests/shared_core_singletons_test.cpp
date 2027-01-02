@@ -93,13 +93,13 @@ int main() {
   // 6. WalkDrive single instance across blunder_engine_core <-> blunder_engine_c
   clearWalkDrive();
   BlunderWalkDrive c_drive{};
-  c_drive.dog_cap = 3.5f;
+  c_drive.follower_cap = 3.5f;
   c_drive.accel = 9.0f;
   expect("blunder_walk_submit succeeds",
          blunder_walk_submit(&c_drive) == BLUNDER_ENGINE_OK);
   const WalkDrive seen = currentWalkDrive();
   expect("currentWalkDrive sees blunder_walk_submit state",
-         seen.active && seen.dog_cap > 3.4f && seen.dog_cap < 3.6f &&
+         seen.active && seen.follower_cap > 3.4f && seen.follower_cap < 3.6f &&
              seen.accel > 8.9f && seen.accel < 9.1f);
   clearWalkDrive();
   expect("clearWalkDrive resets active flag", !currentWalkDrive().active);

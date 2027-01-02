@@ -174,7 +174,7 @@ void foliageMrMapWithZeroMetallicStaysDielectric() {
   using namespace Blunder;
   Asset::Meta mr_meta;
   mr_meta.virtual_path =
-      "resources/se-world/assets/lib/textures/pine_leaves_roughness_01.png";
+      "resources/test-scene/assets/lib/textures/pine_leaves_roughness_01.png";
   auto mr = eastl::make_shared<Texture2DAsset>(
       eastl::move(mr_meta), 1u, 1u, 4u,
       eastl::vector<uint8_t>{255, 205, 255, 255});
@@ -205,13 +205,13 @@ void foliageSpecDefaultMetalWithRoughnessAtlasBecomesDielectricAtPack() {
   using namespace Blunder;
   Asset::Meta mr_meta;
   mr_meta.virtual_path =
-      "resources/se-world/assets/lib/textures/pine_leaves_roughness_01.png";
+      "resources/test-scene/assets/lib/textures/pine_leaves_roughness_01.png";
   auto mr = eastl::make_shared<Texture2DAsset>(
       eastl::move(mr_meta), 1u, 1u, 4u,
       eastl::vector<uint8_t>{255, 205, 255, 255});
   Asset::Meta albedo_meta;
   albedo_meta.virtual_path =
-      "resources/se-world/assets/lib/textures/pine_leaves_albedo_01.png";
+      "resources/test-scene/assets/lib/textures/pine_leaves_albedo_01.png";
   auto albedo = eastl::make_shared<Texture2DAsset>(
       eastl::move(albedo_meta), 1u, 1u, 4u,
       eastl::vector<uint8_t>{160, 176, 140, 255});
@@ -250,19 +250,19 @@ void foliageSpecDefaultMetalWithRoughnessAtlasBecomesDielectricAtPack() {
 void paperGrainNormalIsNotSampledAndPaperColorTints() {
   using namespace Blunder;
   Asset::Meta nrm_meta;
-  nrm_meta.virtual_path = "resources/se-world/assets/textures/paper_rough_256.png";
+  nrm_meta.virtual_path = "resources/test-scene/assets/textures/paper_rough_256.png";
   auto paper_rough = eastl::make_shared<Texture2DAsset>(
       eastl::move(nrm_meta), 1u, 1u, 4u,
       eastl::vector<uint8_t>{128, 128, 128, 255});
   Asset::Meta mr_meta;
   mr_meta.virtual_path =
-      "resources/se-world/assets/lib/textures/pine_leaves_roughness_01.png";
+      "resources/test-scene/assets/lib/textures/pine_leaves_roughness_01.png";
   auto mr = eastl::make_shared<Texture2DAsset>(
       eastl::move(mr_meta), 1u, 1u, 4u,
       eastl::vector<uint8_t>{255, 205, 255, 255});
   Asset::Meta albedo_meta;
   albedo_meta.virtual_path =
-      "resources/se-world/assets/lib/textures/pine_leaves_albedo_01.png";
+      "resources/test-scene/assets/lib/textures/pine_leaves_albedo_01.png";
   auto albedo = eastl::make_shared<Texture2DAsset>(
       eastl::move(albedo_meta), 1u, 1u, 4u,
       eastl::vector<uint8_t>{160, 176, 140, 255});
@@ -419,7 +419,7 @@ void paperCardOverrideAndClonePreserveFlags() {
 void packedOrmMapKeepsMetalChannel() {
   using namespace Blunder;
   Asset::Meta mr_meta;
-  mr_meta.virtual_path = "resources/se-world/packed_metallic_roughness.png";
+  mr_meta.virtual_path = "resources/test-scene/packed_metallic_roughness.png";
   auto mr = eastl::make_shared<Texture2DAsset>(
       eastl::move(mr_meta), 1u, 1u, 4u,
       eastl::vector<uint8_t>{0, 128, 255, 255});

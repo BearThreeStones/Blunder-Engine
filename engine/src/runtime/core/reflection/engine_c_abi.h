@@ -521,7 +521,7 @@ BLUNDER_ENGINE_C_API int blunder_skeleton_modifier_add(BlunderObjectId id,
                                                        int* out_index);
 
 typedef struct BlunderWalkDrive {
-  float dog_cap;
+  float follower_cap;
   float accel;
   float turn_angle;
   float turn_full;
@@ -531,10 +531,10 @@ typedef struct BlunderWalkDrive {
   float tether_max;
   float sag_gone;
   float spring_power;
-  float kid_walk;
+  float leader_walk;
   float pull_start;
   float pull_full;
-  float kid_pull_cap;
+  float leader_pull_cap;
   float slide_cap;
   float pull_back_past;
   float yank_fall;

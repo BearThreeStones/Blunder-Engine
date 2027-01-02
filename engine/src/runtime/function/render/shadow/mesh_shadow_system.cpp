@@ -33,7 +33,7 @@ namespace Blunder {
 namespace {
 
 /// Unique-mesh descriptor sets per in-flight frame. Not a caster cap:
-/// se-world is ~10k instances and ~252 meshes, so one set per mesh fits.
+/// ~10k instances scene has ~252 meshes, so one set per mesh fits.
 constexpr uint32_t k_shadow_mesh_sets = 1024u;
 constexpr uint32_t k_shadow_ubo_slots = 8192u;
 constexpr uint32_t k_max_skinned_shadow_draws = 128u;

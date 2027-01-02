@@ -2720,7 +2720,7 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
     trace.record_gpu_driven_skip_n = 1;
   } else if (draws != nullptr && count > 1) {
     // One batch per unique GpuMesh. Entity order switches meshes every
-    // instance (SE-world ~10k) and hits k_max_mesh_batches=512 after ~575
+    // instance (~10k instances scene) and hits k_max_mesh_batches=512 after ~575
     // draws, dropping the forest and overflowing some record paths.
     {
       PhysicsFrameTimer copy_timer(&PhysicsFrameTrace::record_copy_ms);
@@ -2747,7 +2747,7 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
   uint64_t transforms = m_transform_fingerprint;
   // `scene_static` means the camera moved but the packed mesh *set* did not.
   // That is already `can_skip` (same draw generation + count). Streaming
-  // se-world grows the GPU-driven list after the first sparse pack while
+  // large test scene grows the GPU-driven list after the first sparse pack while
   // viewport_render_generation stays still, so scene_static stays true.
   // Skipping the identity hash then keeps the empty pack and the forest
   // never draws (only skinned characters + overlay gizmos).
@@ -2932,9 +2932,9 @@ void GpuDrivenRenderer::uploadAndCull(VkCommandBuffer cmd, uint32_t frame,
       m_hud_copied_batches[frame] = 0;
     }
     // gbuffer_mesh.slang reads view/projection in the mesh stage. A VS/FS-only
-    // barrier left task/mesh on a zero UBO: packed se-world meshlets survived
+    // barrier left task/mesh on a zero UBO: packed ~10k-instance meshlets survived
     // cull (cull_ubo is fine) but rasterized to nothing. Skinned opaque still
-    // drew, so the viewport was dog/kid/gizmos on gray.
+    // drew, so the viewport was characters/gizmos on gray.
     const VkPipelineStageFlags mesh_ubo_stages =
         VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
