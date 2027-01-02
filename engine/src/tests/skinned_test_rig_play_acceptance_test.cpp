@@ -144,6 +144,6 @@ int main() {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;
   }
-  std::printf("dogwalk_test_rig_play_acceptance_test OK\n");
+  std::printf("skinned_test_rig_play_acceptance_test OK\n");
   return 0;
 }

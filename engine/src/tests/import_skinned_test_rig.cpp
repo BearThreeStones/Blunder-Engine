@@ -50,7 +50,7 @@ bool writeTextFile(const fs::path& path, const std::string& text) {
 
 fs::path fixtureGltfPath() {
   return fs::path(BLUNDER_REPO_ROOT) /
-         "engine/Resources/Fixtures/dogwalk_test_rig/dogwalk_test_rig.gltf";
+         "engine/Resources/Fixtures/skinned_test_rig/skinned_test_rig.gltf";
 }
 
 bool importTestRigIntoProject(const fs::path& project_root,
@@ -143,7 +143,7 @@ bool importTestRigIntoProject(const fs::path& project_root,
   return out_clip_bindings.size() >= 2;
 }
 
-bool writeDogwalkTestRigScene(const fs::path& project_root,
+bool writeSkinnedTestRigScene(const fs::path& project_root,
                               const eastl::string& mesh_guid,
                               const eastl::vector<eastl::pair<eastl::string, eastl::string>>&
                                   clip_bindings) {
@@ -159,7 +159,7 @@ bool writeDogwalkTestRigScene(const fs::path& project_root,
 
   Scene scene;
   scene.setGuid("f1a2b3c4-d5e6-4789-a012-3456789abcde");
-  scene.setName("dogwalk_test_rig");
+  scene.setName("skinned_test_rig");
 
   SceneEntityDefinition sun;
   sun.name = "Sun";
@@ -203,9 +203,9 @@ bool writeDogwalkTestRigScene(const fs::path& project_root,
     return false;
   }
 
-  constexpr const char* kSceneVirtual = "assets/Scenes/dogwalk_test_rig.scene.asset";
+  constexpr const char* kSceneVirtual = "assets/Scenes/skinned_test_rig.scene.asset";
   const fs::path scene_absolute =
-      file_system.resolveAsset(fs::path("Scenes/dogwalk_test_rig.scene.asset"));
+      file_system.resolveAsset(fs::path("Scenes/skinned_test_rig.scene.asset"));
   if (!writeTextFile(scene_absolute, eastl::string(json.c_str()).c_str())) {
     registry.shutdown();
     file_system.shutdown();
@@ -227,7 +227,7 @@ void selfTestImportFixture() {
 
   const fs::path temp =
       fs::temp_directory_path() /
-      ("blunder_dogwalk_import_self_" + std::to_string(std::time(nullptr)));
+      ("blunder_skinned_rig_import_self_" + std::to_string(std::time(nullptr)));
   fs::create_directories(temp / "Assets" / "Meshes");
   fs::create_directories(temp / "Assets" / "Animations");
   fs::create_directories(temp / "Resources" / "Models");
@@ -263,11 +263,11 @@ int main(int argc, char** argv) {
   if (argc >= 2 && std::strcmp(argv[1], "--self-test") == 0) {
     selfTestImportFixture();
     if (g_failures != 0) {
-      std::fprintf(stderr, "dogwalk_import_test_rig: %d failure(s)\n", g_failures);
+      std::fprintf(stderr, "import_skinned_test_rig: %d failure(s)\n", g_failures);
       Blunder::g_runtime_global_context.m_logger_system.reset();
       return 1;
     }
-    std::fprintf(stdout, "dogwalk_import_test_rig: self-test passed\n");
+    std::fprintf(stdout, "import_skinned_test_rig: self-test passed\n");
     Blunder::g_runtime_global_context.m_logger_system.reset();
     return 0;
   }
@@ -275,7 +275,7 @@ int main(int argc, char** argv) {
   const char* project_arg = (argc >= 2) ? argv[1] : std::getenv("BLUNDER_TEST_PROJECT_ROOT");
   if (project_arg == nullptr || project_arg[0] == '\0') {
     std::fprintf(stderr,
-                 "Usage: dogwalk_import_test_rig <project_root> (or set "
+                 "Usage: import_skinned_test_rig <project_root> (or set "
                  "BLUNDER_TEST_PROJECT_ROOT)\n");
     return 2;
   }
@@ -284,23 +284,23 @@ int main(int argc, char** argv) {
   eastl::string mesh_guid;
   eastl::vector<eastl::pair<eastl::string, eastl::string>> clip_bindings;
   if (!importTestRigIntoProject(project_root, mesh_guid, clip_bindings)) {
-    std::fprintf(stderr, "dogwalk_import_test_rig: import failed for %s\n",
+    std::fprintf(stderr, "import_skinned_test_rig: import failed for %s\n",
                  project_root.generic_string().c_str());
     return 1;
   }
 
-  if (!writeDogwalkTestRigScene(project_root, mesh_guid, clip_bindings)) {
-    std::fprintf(stderr, "dogwalk_import_test_rig: scene write failed\n");
+  if (!writeSkinnedTestRigScene(project_root, mesh_guid, clip_bindings)) {
+    std::fprintf(stderr, "import_skinned_test_rig: scene write failed\n");
     return 1;
   }
 
-  std::fprintf(stdout, "dogwalk_import_test_rig: imported mesh %s\n",
+  std::fprintf(stdout, "import_skinned_test_rig: imported mesh %s\n",
                mesh_guid.c_str());
   for (const auto& binding : clip_bindings) {
     std::fprintf(stdout, "  clip %s -> %s\n", binding.first.c_str(),
                  binding.second.c_str());
   }
-  std::fprintf(stdout, "dogwalk_import_test_rig: scene assets/Scenes/dogwalk_test_rig.scene.asset\n");
+  std::fprintf(stdout, "import_skinned_test_rig: scene assets/Scenes/skinned_test_rig.scene.asset\n");
   Blunder::g_runtime_global_context.m_logger_system.reset();
   return 0;
 }

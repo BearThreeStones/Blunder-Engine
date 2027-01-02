@@ -334,11 +334,11 @@ void test_edit_scrub_look_at_without_behaviour_tick() {
     return;
   }
 
+  const Quat head_sampled_rest =
+      skeleton->getBonePoseLocal(static_cast<size_t>(head)).rotation;
   AnimationPreviewController controller;
   controller.bindObject(object, "idle");
   expect_true("travel locomotion", controller.travel("Locomotion"));
-  const Quat head_sampled_rest =
-      skeleton->getBonePoseLocal(static_cast<size_t>(head)).rotation;
   expect_true("activate tree", controller.setTreeActive(true));
   controller.setBlendSpaceScalar("Locomotion", 0.0f);
 
@@ -399,6 +399,6 @@ int main() {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;
   }
-  std::printf("dogwalk_phase6_look_at_product_test: all passed\n");
+  std::printf("skeleton_look_at_product_test: all passed\n");
   return 0;
 }

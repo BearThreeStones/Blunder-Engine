@@ -291,6 +291,6 @@ int main() {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;
   }
-  std::printf("dogwalk_phase3_mini_play_acceptance_test OK\n");
+  std::printf("animation_sync_cine_play_acceptance_test OK\n");
   return 0;
 }
