@@ -10,9 +10,10 @@
 #include "runtime/function/scene/scene.h"
 #include "runtime/function/scene/scene_instance.h"
 #include "runtime/function/scene/scene_serializer.h"
-#include "runtime/function/scene/se_world_flatten.h"
+#include "runtime/function/scene/scene_flatten.h"
 #include "runtime/platform/file_system/file_system.h"
 #include "runtime/project/editor_session_restore.h"
+#include "runtime/project/project_file.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include "runtime/resource/asset_registry/asset_registry.h"
 #include "runtime/function/scene/scene_system.h"
@@ -57,7 +58,7 @@ void writeTextFile(const fs::path& path, const std::string& text) {
 fs::path makeTempRoot(const char* tag) {
   const fs::path root =
       fs::temp_directory_path() /
-      (std::string("blunder_se_world_flatten_") + tag + "_" +
+      (std::string("blunder_scene_flatten_") + tag + "_" +
        std::to_string(static_cast<unsigned long long>(
            std::chrono::steady_clock::now().time_since_epoch().count())));
   fs::create_directories(root);
@@ -148,7 +149,7 @@ void testBakerTwoInstancesUniqueNames() {
   const fs::path root = makeTempRoot("two");
   writeTextFile(root / "assets" / "lib" / "box.gltf",
                 triangleGltf("[{ \"name\": \"GEO-box\", \"mesh\": 0 }]", "box"));
-  writeTextFile(root / "SE-world.gltf", triangleGltfNodes(
+  writeTextFile(root / "FlattenedWorld.gltf", triangleGltfNodes(
       R"([
         { "name": "Bush", "extras": { "instance_asset_id": "aaaaaaaaaaaaaaaa" },
           "translation": [1, 0, 0] },
@@ -156,17 +157,17 @@ void testBakerTwoInstancesUniqueNames() {
           "translation": [2, 0, 0] },
         { "name": "Empty" }
       ])",
-      "SE-world", "[0, 1, 2]"));
+      "FlattenedWorld", "[0, 1, 2]"));
   writeTextFile(root / "asset_index.json",
                 assetIndexTwo("aaaaaaaaaaaaaaaa", "assets/lib/box.gltf", nullptr,
                               nullptr));
 
-  SeWorldFlattenOptions options;
-  options.layout_gltf = root / "SE-world.gltf";
+  SceneFlattenOptions options;
+  options.layout_gltf = root / "FlattenedWorld.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
   Scene scene;
-  const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
+  const SceneFlattenStats stats = bakeSceneFlattenScene(options, scene);
   expect_true("1.1 bake ok", stats.success);
   expect_true("1.1 two layout", stats.layout_instances == 2);
   expect_true("1.1 Bush", findEntity(scene, "Bush") != nullptr);
@@ -193,22 +194,22 @@ void testSkipMissingId() {
   const fs::path root = makeTempRoot("missing");
   writeTextFile(root / "assets" / "lib" / "box.gltf",
                 triangleGltf("[{ \"name\": \"GEO-box\", \"mesh\": 0 }]", "box"));
-  writeTextFile(root / "SE-world.gltf", triangleGltfNodes(
+  writeTextFile(root / "FlattenedWorld.gltf", triangleGltfNodes(
       R"([
         { "name": "Missing", "extras": { "instance_asset_id": "9c53197a476fa552" } },
         { "name": "Neighbor", "extras": { "instance_asset_id": "bbbbbbbbbbbbbbbb" } }
       ])",
-      "SE-world", "[0, 1]"));
+      "FlattenedWorld", "[0, 1]"));
   writeTextFile(root / "asset_index.json",
                 assetIndexTwo("bbbbbbbbbbbbbbbb", "assets/lib/box.gltf", nullptr,
                               nullptr));
 
-  SeWorldFlattenOptions options;
-  options.layout_gltf = root / "SE-world.gltf";
+  SceneFlattenOptions options;
+  options.layout_gltf = root / "FlattenedWorld.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
   Scene scene;
-  const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
+  const SceneFlattenStats stats = bakeSceneFlattenScene(options, scene);
   expect_true("1.2 bake ok", stats.success);
   expect_true("1.2 one layout", stats.layout_instances == 1);
   expect_true("1.2 skip missing id", stats.skipped_missing_id == 1);
@@ -231,13 +232,13 @@ void testNestedLibraryAndMissingFile() {
               "translation": [0, 1, 0] }
           ])",
           "tree", "[0, 1]"));
-  writeTextFile(root / "SE-world.gltf", triangleGltfNodes(
+  writeTextFile(root / "FlattenedWorld.gltf", triangleGltfNodes(
       R"([
         { "name": "Tree", "extras": { "instance_asset_id": "dddddddddddddddd" } },
         { "name": "Tree", "extras": { "instance_asset_id": "dddddddddddddddd" } },
         { "name": "Ghost", "extras": { "instance_asset_id": "eeeeeeeeeeeeeeee" } }
       ])",
-      "SE-world", "[0, 1, 2]"));
+      "FlattenedWorld", "[0, 1, 2]"));
   writeTextFile(
       root / "asset_index.json",
       "{\n  \"assets\": {\n"
@@ -246,12 +247,12 @@ void testNestedLibraryAndMissingFile() {
       "    \"eeeeeeeeeeeeeeee\": { \"name\": \"ghost\", \"filepath\": \"assets/lib/missing.gltf\" }\n"
       "  }\n}\n");
 
-  SeWorldFlattenOptions options;
-  options.layout_gltf = root / "SE-world.gltf";
+  SceneFlattenOptions options;
+  options.layout_gltf = root / "FlattenedWorld.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
   Scene scene;
-  const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
+  const SceneFlattenStats stats = bakeSceneFlattenScene(options, scene);
   expect_true("1.3 bake ok", stats.success);
   expect_true("1.3 two layout", stats.layout_instances == 2);
   expect_true("1.3 two nested", stats.nested_instances == 2);
@@ -327,25 +328,25 @@ void testStonePlateauLibraryExpandsDeckGeo() {
   writeTextFile(root / "assets" / "lib" / "stone_plateaus" /
                     "LI-stone_plateau_001.gltf",
                 twoMeshPlateauLibraryGltf());
-  writeTextFile(root / "SE-world.gltf", triangleGltfNodes(
+  writeTextFile(root / "FlattenedWorld.gltf", triangleGltfNodes(
       R"([
         { "name": "LI-stone_plateau_001",
           "extras": { "instance_asset_id": "263f28f5235b5572" },
           "translation": [10, 0, 0] }
       ])",
-      "SE-world", "[0]"));
+      "FlattenedWorld", "[0]"));
   writeTextFile(root / "asset_index.json",
                 assetIndexTwo("263f28f5235b5572",
                               "assets/lib/stone_plateaus/LI-stone_plateau_001.gltf",
                               nullptr, nullptr));
 
-  SeWorldFlattenOptions options;
-  options.layout_gltf = root / "SE-world.gltf";
+  SceneFlattenOptions options;
+  options.layout_gltf = root / "FlattenedWorld.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
   options.rules.multi_geo_library_tokens.push_back("stone_plateaus/");
   Scene scene;
-  const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
+  const SceneFlattenStats stats = bakeSceneFlattenScene(options, scene);
   expect_true("plateau bake ok", stats.success);
   const SceneEntityDefinition* instance = findEntity(scene, "LI-stone_plateau_001");
   const SceneEntityDefinition* body = findEntity(scene, "GEO-stone_plateau_001");
@@ -423,26 +424,26 @@ void testStoneWallLibraryExpandsSnowGeo() {
   writeTextFile(root / "assets" / "lib" / "stone_walls" / "stone_walls" /
                     "LI-stone_wall_004.gltf",
                 twoMeshWallLibraryGltf());
-  writeTextFile(root / "SE-world.gltf", triangleGltfNodes(
+  writeTextFile(root / "FlattenedWorld.gltf", triangleGltfNodes(
       R"([
         { "name": "LI-stone_wall_004",
           "extras": { "instance_asset_id": "3b36775e9abdceeb" },
           "translation": [14, 0, 0] }
       ])",
-      "SE-world", "[0]"));
+      "FlattenedWorld", "[0]"));
   writeTextFile(root / "asset_index.json",
                 assetIndexTwo("3b36775e9abdceeb",
                               "assets/lib/stone_walls/stone_walls/"
                               "LI-stone_wall_004.gltf",
                               nullptr, nullptr));
 
-  SeWorldFlattenOptions options;
-  options.layout_gltf = root / "SE-world.gltf";
+  SceneFlattenOptions options;
+  options.layout_gltf = root / "FlattenedWorld.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
   options.rules.multi_geo_library_tokens.push_back("stone_walls/");
   Scene scene;
-  const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
+  const SceneFlattenStats stats = bakeSceneFlattenScene(options, scene);
   expect_true("wall bake ok", stats.success);
   const SceneEntityDefinition* instance = findEntity(scene, "LI-stone_wall_004");
   const SceneEntityDefinition* body = findEntity(scene, "GEO-stone_wall_004");
@@ -477,22 +478,22 @@ void testMetresAndNegativeScale() {
   const fs::path root = makeTempRoot("trs");
   writeTextFile(root / "assets" / "lib" / "box.gltf",
                 triangleGltf("[{ \"name\": \"GEO-box\", \"mesh\": 0 }]", "box"));
-  writeTextFile(root / "SE-world.gltf", triangleGltfNodes(
+  writeTextFile(root / "FlattenedWorld.gltf", triangleGltfNodes(
       R"([
         { "name": "Far", "extras": { "instance_asset_id": "ffffffffffffffff" },
           "translation": [70, 0, 0], "scale": [-1, 1, 1] }
       ])",
-      "SE-world", "[0]"));
+      "FlattenedWorld", "[0]"));
   writeTextFile(root / "asset_index.json",
                 assetIndexTwo("ffffffffffffffff", "assets/lib/box.gltf", nullptr,
                               nullptr));
 
-  SeWorldFlattenOptions options;
-  options.layout_gltf = root / "SE-world.gltf";
+  SceneFlattenOptions options;
+  options.layout_gltf = root / "FlattenedWorld.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
   Scene scene;
-  const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
+  const SceneFlattenStats stats = bakeSceneFlattenScene(options, scene);
   expect_true("1.4 bake ok", stats.success);
   const SceneEntityDefinition* far = findEntity(scene, "Far");
   expect_true("1.4 entity", far != nullptr);
@@ -518,13 +519,13 @@ void testBakerBakesColColliders() {
                       { "name": "GEO-water", "mesh": 0, "translation": [0, 0, 2] }
                     ])",
                     "ground", "[0, 1, 2, 3]"));
-  writeTextFile(root / "SE-world.gltf", triangleGltfNodes(
+  writeTextFile(root / "FlattenedWorld.gltf", triangleGltfNodes(
       R"([
         { "name": "Ground", "extras": { "instance_asset_id": "1111111111111111" } },
         { "name": "COL-layout", "mesh": 0 },
         { "name": "Bush", "extras": { "instance_asset_id": "aaaaaaaaaaaaaaaa" } }
       ])",
-      "SE-world", "[0, 1, 2]"));
+      "FlattenedWorld", "[0, 1, 2]"));
   writeTextFile(
       root / "asset_index.json",
       "{\n  \"assets\": {\n"
@@ -534,13 +535,13 @@ void testBakerBakesColColliders() {
       "\"assets/lib/box.gltf\" }\n"
       "  }\n}\n");
 
-  SeWorldFlattenOptions options;
-  options.layout_gltf = root / "SE-world.gltf";
+  SceneFlattenOptions options;
+  options.layout_gltf = root / "FlattenedWorld.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
   options.rules.set_path_tokens.push_back("assets/sets/hub/");
   Scene scene;
-  const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
+  const SceneFlattenStats stats = bakeSceneFlattenScene(options, scene);
   expect_true("2.1 bake ok", stats.success);
   expect_true("2.1 one layout", stats.layout_instances == 1);
   expect_true("2.1 Ground grouping exists", findEntity(scene, "Ground") != nullptr);
@@ -651,7 +652,7 @@ void testBakerBakesPrimitiveCollisionInfo() {
           "grass_test", "[0, 1]"));
 
   writeTextFile(
-      root / "SE-world.gltf",
+      root / "FlattenedWorld.gltf",
       triangleGltfNodes(
           R"([
             { "name": "Pine", "translation": [5, 0, 0], "scale": [2, 2, 2],
@@ -661,7 +662,7 @@ void testBakerBakesPrimitiveCollisionInfo() {
             { "name": "Grass", "translation": [0, 0, 0],
               "extras": { "instance_asset_id": "3333333333333333" } }
           ])",
-          "SE-world", "[0, 1, 2]"));
+          "FlattenedWorld", "[0, 1, 2]"));
 
   writeTextFile(
       root / "asset_index.json",
@@ -671,15 +672,15 @@ void testBakerBakesPrimitiveCollisionInfo() {
       "    \"3333333333333333\": { \"name\": \"grass\", \"filepath\": \"assets/lib/shrubs_and_grass/grass/LI-grass_test.gltf\" }\n"
       "  }\n}\n");
 
-  SeWorldFlattenOptions options;
-  options.layout_gltf = root / "SE-world.gltf";
+  SceneFlattenOptions options;
+  options.layout_gltf = root / "FlattenedWorld.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
   options.rules.area_only_collider_tokens.push_back("shrubs_and_grass/");
   options.rules.gameplay_group_rules.push_back(
       {"shrubs_and_grass/grass/", {"ToppleFoliage", "CollisionGrass"}});
   Scene scene;
-  const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
+  const SceneFlattenStats stats = bakeSceneFlattenScene(options, scene);
   expect_true("prim bake ok", stats.success);
   expect_true("prim total colliders == 5", stats.col_collider_entities == 5);
   expect_true("prim box count == 2", stats.col_box_entities == 2);
@@ -896,14 +897,14 @@ void testAttachMeshAssetsBindWithoutGraphImport() {
   fs::remove_all(project);
 }
 
-void testSeWorldOpenPath() {
+void testStartupSceneOpenPath() {
   using namespace Blunder;
   expect_true(
-      "4.1 se-world after env empty",
+      "4.1 startup_scene after env empty",
       resolveWindowedLiveScenePath("", "", "", "", "assets/Scenes/pick_test.scene.asset",
-                                   "assets/Scenes/se-world.scene.asset") ==
-          "assets/Scenes/se-world.scene.asset");
-  expect_true("4.1 pick_test when se-world absent",
+                                   "assets/Scenes/startup.scene.asset") ==
+          "assets/Scenes/startup.scene.asset");
+  expect_true("4.1 pick_test when startup_scene absent",
               resolveWindowedLiveScenePath("", "", "", "",
                                            "assets/Scenes/pick_test.scene.asset",
                                            "") == "assets/Scenes/pick_test.scene.asset");
@@ -911,7 +912,7 @@ void testSeWorldOpenPath() {
       "4.1 cli still wins",
       resolveWindowedLiveScenePath("assets/Scenes/cli.scene.asset", "", "", "",
                                    "assets/Scenes/pick_test.scene.asset",
-                                   "assets/Scenes/se-world.scene.asset") ==
+                                   "assets/Scenes/startup.scene.asset") ==
           "assets/Scenes/cli.scene.asset");
 
   const fs::path project = makeTempRoot("open");
@@ -920,43 +921,71 @@ void testSeWorldOpenPath() {
   FileSystemInitInfo missing_init;
   missing_init.project_root = project;
   missing.initialize(missing_init);
-  expect_true("4.1 missing file returns empty",
-              projectSeWorldScenePathIfExists(missing).empty());
-  writeTextFile(project / "Assets" / "Scenes" / "se-world.scene.asset", "{}\n");
-  expect_true("4.1 existing file returns virtual path",
-              projectSeWorldScenePathIfExists(missing) ==
-                  k_se_world_scene_virtual_path);
+  expect_true("4.1 missing project.blunder returns empty",
+              projectStartupScenePathIfExists(missing).empty());
+  ProjectInfo info;
+  info.root = project;
+  info.name = "FlattenOpenTest";
+  info.startup_scene = "assets/Scenes/startup.scene.asset";
+  expect_true("4.1 write project.blunder", writeProjectInfo(info));
+  expect_true("4.1 missing scene file returns empty",
+              projectStartupScenePathIfExists(missing).empty());
+  writeTextFile(project / "Assets" / "Scenes" / "startup.scene.asset", "{}\n");
+  expect_true("4.1 existing file returns configured virtual path",
+              projectStartupScenePathIfExists(missing) ==
+                  "assets/Scenes/startup.scene.asset");
   missing.shutdown();
   fs::remove_all(project);
 }
 
-void testDogWalkSeWorldOpenTiming() {
+void testExternalLargeSceneOpenTiming() {
   using namespace Blunder;
   ensureLogger();
 
-  const char* env = std::getenv("BLUNDER_PRODUCT_ROOT");
+  const char* env = std::getenv("BLUNDER_LARGE_SCENE_PROJECT_ROOT");
   if (env == nullptr || env[0] == '\0') {
-    env = std::getenv("BLUNDER_DOGWALK_PROJECT_ROOT");
-  }
-  if (env == nullptr || env[0] == '\0') {
-    std::fprintf(stdout,
-                 "SKIP se-world timing (set BLUNDER_PRODUCT_ROOT or "
-                 "BLUNDER_DOGWALK_PROJECT_ROOT)\n");
+    std::fprintf(
+        stdout,
+        "SKIP external large scene timing (set BLUNDER_LARGE_SCENE_PROJECT_ROOT)\n");
     return;
   }
-  const fs::path product(env);
-  const fs::path scene_file =
-      product / "Assets" / "Scenes" / "se-world.scene.asset";
-  if (!fs::exists(scene_file)) {
-    std::fprintf(stdout, "skip DogWalk se-world timing (missing %s)\n",
-                 scene_file.string().c_str());
+  const fs::path project_root(env);
+  eastl::string scene_virtual_path;
+  if (const char* scene_env = std::getenv("BLUNDER_LARGE_SCENE_PATH");
+      scene_env != nullptr && scene_env[0] != '\0') {
+    scene_virtual_path = scene_env;
+  } else {
+    ProjectInfo info;
+    if (readProjectFile(project_root, info)) {
+      scene_virtual_path = info.startup_scene;
+    }
+  }
+  if (scene_virtual_path.empty()) {
+    std::fprintf(stdout,
+                 "skip external large scene timing (no BLUNDER_LARGE_SCENE_PATH "
+                 "or project.blunder startup_scene)\n");
     return;
   }
 
   FileSystem file_system;
   FileSystemInitInfo fs_init;
-  fs_init.project_root = product;
+  fs_init.project_root = project_root;
   file_system.initialize(fs_init);
+
+  eastl::string rel_scene = scene_virtual_path;
+  if (rel_scene.size() >= 7 &&
+      (rel_scene.substr(0, 7) == "assets/" ||
+       rel_scene.substr(0, 7) == "Assets/")) {
+    rel_scene = rel_scene.substr(7);
+  }
+  const fs::path scene_file =
+      file_system.resolveAsset(fs::path(rel_scene.c_str()));
+  if (!fs::exists(scene_file)) {
+    std::fprintf(stdout, "skip external large scene timing (missing %s)\n",
+                 scene_file.string().c_str());
+    file_system.shutdown();
+    return;
+  }
 
   auto registry = eastl::make_shared<AssetRegistry>();
   registry->initialize(&file_system);
@@ -972,12 +1001,12 @@ void testDogWalkSeWorldOpenTiming() {
 
   const auto begin = std::chrono::steady_clock::now();
   const eastl::shared_ptr<SceneInstance> instance =
-      scenes.loadScene(eastl::string("assets/Scenes/se-world.scene.asset"));
+      scenes.loadScene(scene_virtual_path);
   const double open_ms = std::chrono::duration<double, std::milli>(
                              std::chrono::steady_clock::now() - begin)
                              .count();
   std::fprintf(stdout,
-               "DogWalk se-world open: %.1f ms entities=%zu renderers=%zu "
+               "External large scene open: %.1f ms entities=%zu renderers=%zu "
                "gltf_opens=%zu\n",
                open_ms, instance ? instance->getEntityCount() : 0u,
                instance ? liveMeshRendererCount(*instance) : 0u,
@@ -1020,18 +1049,18 @@ void testDogWalkSeWorldOpenTiming() {
   }
   std::fprintf(
       stdout,
-      "DogWalk se-world colliders: total=%zu (box=%zu sphere=%zu capsule=%zu "
+      "External large scene colliders: total=%zu (box=%zu sphere=%zu capsule=%zu "
       "cylinder=%zu trimesh=%zu static=%zu area=%zu)\n",
       col_total, col_box, col_sphere, col_capsule, col_cylinder, col_trimesh,
       col_static, col_area);
 
   if (instance && col_total >= 1000u) {
-    expect_true("se-world primitive boxes baked", col_box >= 2400u);
-    expect_true("se-world primitive cylinders+capsules baked",
+    expect_true("large scene primitive boxes baked", col_box >= 2400u);
+    expect_true("large scene primitive cylinders+capsules baked",
                 (col_cylinder + col_capsule) >= 4100u);
-    expect_true("se-world static trimeshes preserved", col_trimesh >= 139u);
-    expect_true("se-world static colliders > 3000", col_static >= 3000u);
-    expect_true("se-world area colliders > 3000", col_area >= 3000u);
+    expect_true("large scene static trimeshes preserved", col_trimesh >= 139u);
+    expect_true("large scene static colliders > 3000", col_static >= 3000u);
+    expect_true("large scene area colliders > 3000", col_area >= 3000u);
 
     PhysicsManager physics;
     const auto phys_begin = std::chrono::steady_clock::now();
@@ -1040,48 +1069,52 @@ void testDogWalkSeWorldOpenTiming() {
                                   std::chrono::steady_clock::now() - phys_begin)
                                   .count();
 
-    // Benchmark 60Hz tick + 60 character shapecasts on the full 6740-collider world
     const auto tick_begin = std::chrono::steady_clock::now();
     physics.tick(1.0f / 60.0f, true, false);
     const double tick_ms = std::chrono::duration<double, std::milli>(
                                std::chrono::steady_clock::now() - tick_begin)
                                .count();
 
-    const EntityId chocomel = instance->findEntityByName("Chocomel");
-    Vec3 dog_pos(0.0f, 0.0f, 1.0f);
-    if (isValid(chocomel)) {
-      dog_pos = Vec3(instance->getWorldMatrix(chocomel)[3]);
+    EntityId probe_entity = k_invalid_entity_id;
+    instance->forEachCharacterController(
+        [&](EntityId eid, const CharacterControllerComponent&) {
+          if (!isValid(probe_entity)) {
+            probe_entity = eid;
+          }
+        });
+    Vec3 probe_pos(0.0f, 0.0f, 1.0f);
+    if (isValid(probe_entity)) {
+      probe_pos = Vec3(instance->getWorldMatrix(probe_entity)[3]);
     }
     PhysicsSceneHit ground_hit{};
     const bool hit_ground = physics.raycast(
-        *instance, dog_pos + Vec3(0.0f, 0.0f, 3.0f), Vec3(0.0f, 0.0f, -1.0f),
+        *instance, probe_pos + Vec3(0.0f, 0.0f, 3.0f), Vec3(0.0f, 0.0f, -1.0f),
         10.0f, 1u, false, ground_hit);
-    expect_true("se-world ground raycast hits under Chocomel", hit_ground);
+    expect_true("large scene ground raycast hits under probe", hit_ground);
 
-    // Verify at least one static primitive obstacle (pine trunk cylinder/capsule) is hit by solid raycast
-    bool hit_tree_obstacle = false;
+    bool hit_obstacle = false;
     instance->forEachCollider([&](EntityId eid, const ColliderComponent& col) {
-      if (hit_tree_obstacle ||
+      if (hit_obstacle ||
           (col.shape != ColliderShapeKind::Cylinder &&
            col.shape != ColliderShapeKind::Capsule) ||
           col.body_kind != ColliderBodyKind::Static) {
         return;
       }
       const Vec3 center = Vec3(instance->getWorldMatrix(eid)[3]);
-      PhysicsSceneHit tree_hit{};
+      PhysicsSceneHit obs_hit{};
       if (physics.raycast(*instance, center + Vec3(-4.0f, 0.0f, 0.0f),
-                          Vec3(1.0f, 0.0f, 0.0f), 8.0f, 1u, false, tree_hit)) {
-        hit_tree_obstacle = true;
+                          Vec3(1.0f, 0.0f, 0.0f), 8.0f, 1u, false, obs_hit)) {
+        hit_obstacle = true;
       }
     });
-    expect_true("se-world static cylinder/capsule obstacle blocks solid raycast",
-                hit_tree_obstacle);
+    expect_true("large scene static cylinder/capsule obstacle blocks solid raycast",
+                hit_obstacle);
 
     const auto sweep_begin = std::chrono::steady_clock::now();
     for (int i = 0; i < 60; ++i) {
       PhysicsSceneHit sweep_hit{};
       (void)physics.shapecast(*instance, PhysicsSweepShape::Sphere,
-                              dog_pos + Vec3(0.0f, 0.0f, 0.5f),
+                              probe_pos + Vec3(0.0f, 0.0f, 0.5f),
                               glm::identity<Quat>(), Vec3(0.0f), 0.35f, 0.0f,
                               0.0f, Vec3(1.0f, 0.0f, 0.0f), 0.5f, 1u, false,
                               sweep_hit);
@@ -1091,25 +1124,26 @@ void testDogWalkSeWorldOpenTiming() {
                                   .count();
     std::fprintf(
         stdout,
-        "DogWalk se-world physics: rebuild=%.1fms tick=%.2fms 60x_shapecast=%.2fms "
-        "ground_hit=%d(dist=%.2f) tree_obstacle_hit=%d\n",
+        "External large scene physics: rebuild=%.1fms tick=%.2fms 60x_shapecast=%.2fms "
+        "ground_hit=%d(dist=%.2f) obstacle_hit=%d\n",
         rebuild_ms, tick_ms, sweep60_ms, hit_ground ? 1 : 0,
-        ground_hit.distance, hit_tree_obstacle ? 1 : 0);
-    expect_true("se-world 60Hz physics tick under 50ms", tick_ms < 50.0);
-    expect_true("se-world 60x shapecast under 250ms", sweep60_ms < 250.0);
+        ground_hit.distance, hit_obstacle ? 1 : 0);
+    expect_true("large scene 60Hz physics tick under 50ms", tick_ms < 50.0);
+    expect_true("large scene 60x shapecast under 250ms", sweep60_ms < 250.0);
     physics.unbind(instance.get());
   }
 
-  expect_true("se-world loadScene returned", instance != nullptr);
-  expect_true("se-world entity count",
+  expect_true("large scene loadScene returned", instance != nullptr);
+  expect_true("large scene entity count",
               instance && instance->getEntityCount() >= 10000u);
-  expect_true("se-world mesh bind not glTF reimport",
+  expect_true("large scene mesh bind not glTF reimport",
               instance && liveMeshRendererCount(*instance) >= 10000u);
-  expect_true("se-world attach not per-instance glTF import",
+  expect_true("large scene attach not per-instance glTF import",
               manager.gltfDocumentOpenCount() <= 400u);
-  expect_true("se-world open under 10s", open_ms < 10000.0);
+  expect_true("large scene open under 10s", open_ms < 10000.0);
 
   size_t textured_renderers = 0;
+  eastl::vector<eastl::string> sample_mesh_paths;
   if (instance) {
     instance->forEachMeshRenderer(
         [&](EntityId, const MeshRendererComponent& renderer) {
@@ -1119,49 +1153,59 @@ void testDogWalkSeWorldOpenTiming() {
                   : (renderer.mesh ? renderer.mesh->getMaterialAsset() : nullptr);
           if (material && material->hasBaseColorTexture()) {
             ++textured_renderers;
+            if (sample_mesh_paths.size() < 3u && renderer.mesh) {
+              const eastl::string& vp = renderer.mesh->getVirtualPath();
+              if (!vp.empty()) {
+                bool dup = false;
+                for (const eastl::string& existing : sample_mesh_paths) {
+                  if (existing == vp) {
+                    dup = true;
+                    break;
+                  }
+                }
+                if (!dup) {
+                  sample_mesh_paths.push_back(vp);
+                }
+              }
+            }
           }
         });
   }
-  std::fprintf(stdout, "DogWalk se-world textured renderers: %zu / %zu\n",
+  std::fprintf(stdout, "External large scene textured renderers: %zu / %zu\n",
                textured_renderers,
                instance ? liveMeshRendererCount(*instance) : 0u);
-  expect_true("se-world trees/ground have albedo after attach",
+  expect_true("large scene meshes have albedo after attach",
               instance &&
                   textured_renderers * 10u >
                       liveMeshRendererCount(*instance) * 9u);
 
-  auto expectAlbedo = [&](const char* label, const char* virtual_path) {
+  for (size_t i = 0; i < sample_mesh_paths.size(); ++i) {
     const eastl::shared_ptr<MeshAsset> mesh =
-        manager.loadMesh(eastl::string(virtual_path));
+        manager.loadMesh(sample_mesh_paths[i]);
     const bool ok = mesh && mesh->getMaterialAsset() &&
                     mesh->getMaterialAsset()->hasBaseColorTexture();
-    expect_true(label, ok);
-  };
-  expectAlbedo("pine albedo",
-               "assets/Meshes/se-world/LI-pine_tree_alpha.mesh.yaml");
-  expectAlbedo("ground albedo",
-               "assets/Meshes/se-world/SL-hub-ground.mesh.yaml");
-  expectAlbedo("fence albedo",
-               "assets/Meshes/se-world/PR-fence_gate.mesh.yaml");
+    expect_true("sample mesh albedo", ok);
+  }
 
-  const size_t opens_after_bind = manager.gltfDocumentOpenCount();
-  manager.invalidateMeshCache(
-      eastl::string("assets/Meshes/se-world/LI-pine_tree_alpha.mesh.yaml"));
-  const eastl::shared_ptr<MeshAsset> pine_reload = manager.loadMesh(
-      eastl::string("assets/Meshes/se-world/LI-pine_tree_alpha.mesh.yaml"));
-  expect_true("pine sidecar reload has albedo",
-              pine_reload && pine_reload->getMaterialAsset() &&
-                  pine_reload->getMaterialAsset()->hasBaseColorTexture());
-  expect_true("pine sidecar reload skips glTF",
-              manager.gltfDocumentOpenCount() == opens_after_bind);
+  if (!sample_mesh_paths.empty()) {
+    const size_t opens_after_bind = manager.gltfDocumentOpenCount();
+    manager.invalidateMeshCache(sample_mesh_paths[0]);
+    const eastl::shared_ptr<MeshAsset> reloaded =
+        manager.loadMesh(sample_mesh_paths[0]);
+    expect_true("sample mesh sidecar reload has albedo",
+                reloaded && reloaded->getMaterialAsset() &&
+                    reloaded->getMaterialAsset()->hasBaseColorTexture());
+    expect_true("sample mesh sidecar reload skips glTF",
+                manager.gltfDocumentOpenCount() == opens_after_bind);
+  }
 
   const size_t hydrated = manager.tickDeferredGltfMaterials(~0u);
   std::fprintf(stdout,
-               "DogWalk se-world deferred materials leftover=%zu hydrated=%zu\n",
+               "External large scene deferred materials leftover=%zu hydrated=%zu\n",
                manager.pendingGltfMaterialCount(), hydrated);
-  expect_true("se-world hydrates during attach, not 2/frame",
+  expect_true("large scene hydrates during attach, not 2/frame",
               manager.pendingGltfMaterialCount() == 0u);
-  expect_true("se-world deferred drain empty", hydrated == 0u);
+  expect_true("large scene deferred drain empty", hydrated == 0u);
 
   scenes.shutdown();
   manager.shutdown();
@@ -1174,7 +1218,7 @@ void testPromotePondIceFilmToOpaque() {
   using namespace Blunder;
   Asset::Meta tex_meta;
   tex_meta.virtual_path =
-      "resources/se-world/assets/textures/ice_surface_squiggles-albedo.png";
+      "resources/flattened/assets/textures/ice_surface_squiggles-albedo.png";
   auto tex = eastl::make_shared<Texture2DAsset>(
       eastl::move(tex_meta), 1u, 1u, 4u, eastl::vector<uint8_t>{0, 0, 0, 0});
   Asset::Meta mat_meta;
@@ -1225,7 +1269,7 @@ void testMissingIdAliasAndGameplayGroups() {
       root / "assets" / "lib" / "bushes" / "bushes_small" / "LI-bush_small_001.gltf",
       triangleGltf("[{ \"name\": \"GEO-bush\", \"mesh\": 0 }]", "bush001"));
   writeTextFile(
-      root / "SE-world.gltf",
+      root / "FlattenedWorld.gltf",
       triangleGltfNodes(
           R"([
             { "name": "LI-bushlet_blue_delicate_006",
@@ -1233,7 +1277,7 @@ void testMissingIdAliasAndGameplayGroups() {
             { "name": "LI-bush_small_001",
               "extras": { "instance_asset_id": "1234567890abcdef" } }
           ])",
-          "SE-world", "[0, 1]"));
+          "FlattenedWorld", "[0, 1]"));
   writeTextFile(
       root / "asset_index.json",
       "{\n  \"assets\": {\n"
@@ -1241,8 +1285,8 @@ void testMissingIdAliasAndGameplayGroups() {
       "    \"1234567890abcdef\": { \"name\": \"LI-bush_small_001\", \"filepath\": \"assets/lib/bushes/bushes_small/LI-bush_small_001.gltf\" }\n"
       "  }\n}\n");
 
-  SeWorldFlattenOptions options;
-  options.layout_gltf = root / "SE-world.gltf";
+  SceneFlattenOptions options;
+  options.layout_gltf = root / "FlattenedWorld.gltf";
   options.asset_index_json = root / "asset_index.json";
   options.godot_root = root;
   options.rules.area_only_collider_tokens.push_back("shrubs_and_grass/");
@@ -1253,7 +1297,7 @@ void testMissingIdAliasAndGameplayGroups() {
   options.rules.gameplay_group_rules.push_back(
       {"shrubs_and_grass/", {"ToppleFoliage", "TrippingHazard"}});
   Scene scene;
-  const SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
+  const SceneFlattenStats stats = bakeSceneFlattenScene(options, scene);
   expect_true("alias bake ok", stats.success);
   expect_true("alias count == 1", stats.aliased_missing_id == 1);
   expect_true("alias skipped == 0", stats.skipped_missing_id == 0);
@@ -1300,14 +1344,14 @@ int main() {
   testBakerBakesPrimitiveCollisionInfo();
   testColBakeAttachesOnImport();
   testAttachMeshAssetsBindWithoutGraphImport();
-  testSeWorldOpenPath();
-  testDogWalkSeWorldOpenTiming();
+  testStartupSceneOpenPath();
+  testExternalLargeSceneOpenTiming();
   testPromotePondIceFilmToOpaque();
   g_runtime_global_context.m_logger_system.reset();
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;
   }
-  std::fprintf(stdout, "se_world_flatten_test: all passed\n");
+  std::fprintf(stdout, "scene_flatten_test: all passed\n");
   return 0;
 }

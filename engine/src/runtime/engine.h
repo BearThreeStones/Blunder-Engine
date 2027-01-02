@@ -55,7 +55,7 @@ class BLUNDER_CORE_API BlunderEngine {
   void run();
   bool tickOneFrame(float delta_time);
   /// Player only: drain pending GpuMeshes and run uncounted warmup ticks so the
-  /// first presented frames are not the se-world stream/pack hitch. Idempotent.
+  /// first presented frames are not a large-scene stream/pack hitch. Idempotent.
   void preparePlayerFirstFrames();
 
   /// SDL_AppEvent / legacy run-loop event delivery (does not pump SDL).

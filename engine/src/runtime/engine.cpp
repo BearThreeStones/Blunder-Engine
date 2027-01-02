@@ -373,8 +373,8 @@ void BlunderEngine::initialize(const eastl::string& play_scene,
       g_runtime_global_context.hostMode() != EngineHostMode::Player &&
       !g_runtime_global_context.isHeadless()) {
     // Index + thumbs after the Live scene is up. Scanning Resources/ and
-    // enqueueing every missing glTF/scene thumb used to stall SE-world open
-    // (renderSceneAsset instantiates the forest; mesh thumbs parse glTFs).
+    // enqueueing every missing glTF/scene thumb used to stall large-scene open
+    // (renderSceneAsset instantiates the world; mesh thumbs parse glTFs).
     m_content_browser_refresh_pending = true;
     LOG_INFO("[BlunderEngine] defer content-browser refresh until first tick");
   } else if (g_runtime_global_context.isHeadless()) {
@@ -402,14 +402,14 @@ void BlunderEngine::initialize(const eastl::string& play_scene,
           env != nullptr && env[0] != '\0') {
         env_startup = env;
       }
-      eastl::string se_world;
+      eastl::string project_startup;
       if (g_runtime_global_context.m_file_system) {
-        se_world = projectSeWorldScenePathIfExists(
+        project_startup = projectStartupScenePathIfExists(
             *g_runtime_global_context.m_file_system);
       }
       scene_path = resolveWindowedLiveScenePath(
-          {}, remembered_guid, guid_path, env_startup, k_default_startup_scene_path,
-          se_world);
+          {}, remembered_guid, guid_path, env_startup,
+          k_default_startup_scene_path, project_startup);
     } else if (scene_path.empty() && use_startup_scene_when_empty) {
       scene_path = resolveStartupScenePath();
     }

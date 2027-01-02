@@ -67,6 +67,7 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
     }
     out_info.name = name.c_str();
     out_info.save_subdir.clear();
+    out_info.startup_scene.clear();
     out_info.root = normalized;
     out_info.ui_theme = ProjectUiTheme{};
     out_info.input_settings = ProjectInputSettings{};
@@ -122,6 +123,7 @@ bool readProjectFile(const fs::path& path, ProjectInfo& out_info) {
     };
 
     read_string(doc, "save_subdir", out_info.save_subdir);
+    read_string(doc, "startup_scene", out_info.startup_scene);
 
     if (const YAML::Node theme = doc["ui_theme"]; theme && theme.IsMap()) {
       read_string(theme, "font_file", out_info.ui_theme.font_file);
@@ -285,6 +287,10 @@ bool writeProjectInfo(const ProjectInfo& info) {
   if (!info.save_subdir.empty()) {
     emitter << YAML::Key << "save_subdir" << YAML::Value
             << info.save_subdir.c_str();
+  }
+  if (!info.startup_scene.empty()) {
+    emitter << YAML::Key << "startup_scene" << YAML::Value
+            << info.startup_scene.c_str();
   }
   const bool has_ui_theme = !info.ui_theme.font_file.empty() ||
                             !info.ui_theme.font_family.empty() ||

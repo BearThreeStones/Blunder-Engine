@@ -1,6 +1,6 @@
 #include "runtime/core/log/log_system.h"
 #include "runtime/function/global/global_context.h"
-#include "runtime/function/scene/se_world_flatten.h"
+#include "runtime/function/scene/scene_flatten.h"
 #include "runtime/platform/file_system/file_system.h"
 #include "runtime/project/editor_session_restore.h"
 #include "runtime/resource/asset_import/asset_import_service.h"
@@ -8,8 +8,6 @@
 
 #include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <iostream>
 #include <string>
 
 namespace {
@@ -17,18 +15,10 @@ namespace {
 void printUsage() {
   std::fprintf(
       stderr,
-      "Usage: se_world_flatten --godot-root <path> --project-root <path>\n"
-      "       [--layout <SE-world.gltf>] [--asset-index <asset_index.json>]\n"
-      "       [--rules <se_world_flatten_rules.yaml>] [--out <scene.asset>] [--no-import]\n");
-}
-
-std::string fileSha256OrSize(const std::filesystem::path& path) {
-  std::error_code ec;
-  if (!std::filesystem::is_regular_file(path, ec)) {
-    return "missing";
-  }
-  const auto size = std::filesystem::file_size(path, ec);
-  return "size=" + std::to_string(static_cast<unsigned long long>(size));
+      "Usage: scene_flatten --godot-root <path> --project-root <path>\n"
+      "       --layout <layout.gltf> --out <scene.asset>\n"
+      "       [--asset-index <asset_index.json>] [--rules <scene_flatten_rules.yaml>]\n"
+      "       [--mesh-folder <virtual-path>] [--resources-subfolder <name>] [--no-import]\n");
 }
 
 }  // namespace
@@ -40,6 +30,8 @@ int main(int argc, char** argv) {
   std::filesystem::path asset_index;
   std::filesystem::path rules_yaml;
   std::filesystem::path out_scene;
+  std::string mesh_folder;
+  std::string resources_subfolder;
   bool do_import = true;
 
   for (int i = 1; i < argc; ++i) {
@@ -55,6 +47,11 @@ int main(int argc, char** argv) {
       rules_yaml = argv[++i];
     } else if (std::strcmp(argv[i], "--out") == 0 && i + 1 < argc) {
       out_scene = argv[++i];
+    } else if (std::strcmp(argv[i], "--mesh-folder") == 0 && i + 1 < argc) {
+      mesh_folder = argv[++i];
+    } else if (std::strcmp(argv[i], "--resources-subfolder") == 0 &&
+               i + 1 < argc) {
+      resources_subfolder = argv[++i];
     } else if (std::strcmp(argv[i], "--no-import") == 0) {
       do_import = false;
     } else if (std::strcmp(argv[i], "--help") == 0 ||
@@ -64,23 +61,14 @@ int main(int argc, char** argv) {
     }
   }
 
-  if (godot_root.empty() || project_root.empty()) {
+  if (godot_root.empty() || project_root.empty() || layout.empty() ||
+      out_scene.empty()) {
     printUsage();
     return 1;
-  }
-  if (layout.empty()) {
-    layout = godot_root / "assets" / "sets" / "world" / "SE-world.gltf";
   }
   if (asset_index.empty()) {
     asset_index = godot_root / "asset_index.json";
   }
-  if (out_scene.empty()) {
-    out_scene = project_root / "Assets" / "Scenes" / "se-world.scene.asset";
-  }
-
-  const std::filesystem::path root_qc =
-      project_root / "Assets" / "Scenes" / "root.scene.asset";
-  const std::string root_before = fileSha256OrSize(root_qc);
 
   Blunder::g_runtime_global_context.m_memory_system.initialize();
   Blunder::g_runtime_global_context.m_logger_system =
@@ -102,16 +90,22 @@ int main(int argc, char** argv) {
     import_service.initialize(import_init);
   }
 
-  Blunder::SeWorldFlattenOptions options;
+  Blunder::SceneFlattenOptions options;
   options.layout_gltf = layout;
   options.asset_index_json = asset_index;
   options.godot_root = godot_root;
   options.output_scene = out_scene;
+  if (!mesh_folder.empty()) {
+    options.mesh_assets_folder = mesh_folder.c_str();
+  }
+  if (!resources_subfolder.empty()) {
+    options.resources_subfolder = resources_subfolder.c_str();
+  }
   if (!rules_yaml.empty()) {
     options.rules_yaml = rules_yaml;
   } else {
     const std::filesystem::path default_rules =
-        project_root / "se_world_flatten_rules.yaml";
+        project_root / "scene_flatten_rules.yaml";
     std::error_code ec;
     if (std::filesystem::is_regular_file(default_rules, ec)) {
       options.rules_yaml = default_rules;
@@ -123,14 +117,12 @@ int main(int argc, char** argv) {
     options.import_service = &import_service;
   }
 
-  const Blunder::SeWorldFlattenStats stats = Blunder::bakeSeWorldFlatten(options);
+  const Blunder::SceneFlattenStats stats = Blunder::bakeSceneFlatten(options);
   bool restore_ok = true;
   if (stats.success && !stats.scene_guid.empty()) {
     const eastl::string guid = stats.scene_guid;
     restore_ok = Blunder::persistEditorSessionRestore(*file_system, &guid, nullptr);
   }
-
-  const std::string root_after = fileSha256OrSize(root_qc);
 
   std::printf("success=%d\n", stats.success ? 1 : 0);
   std::printf("scene=%s\n", out_scene.generic_string().c_str());
@@ -153,8 +145,6 @@ int main(int argc, char** argv) {
   std::printf("aliased_missing_id=%d\n", stats.aliased_missing_id);
   std::printf("skipped_missing_file=%d\n", stats.skipped_missing_file);
   std::printf("imported_mesh_assets=%d\n", stats.imported_mesh_assets);
-  std::printf("root.scene.asset before=%s after=%s\n", root_before.c_str(),
-              root_after.c_str());
   std::fflush(stdout);
   if (!stats.error_message.empty()) {
     std::fprintf(stderr, "error: %s\n", stats.error_message.c_str());
@@ -171,13 +161,9 @@ int main(int argc, char** argv) {
   if (!stats.success) {
     return 2;
   }
-  if (root_before != root_after) {
-    std::fprintf(stderr, "root.scene.asset changed; abort\n");
-    return 3;
-  }
   if (!restore_ok) {
     std::fprintf(stderr,
-                 "failed to persist se-world.scene.asset as last_live_guid\n");
+                 "failed to persist output scene as last_live_guid\n");
     return 4;
   }
   return 0;

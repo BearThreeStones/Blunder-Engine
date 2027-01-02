@@ -11,7 +11,7 @@
 | `engine_editor` | Executable | `engine/src/editor/CMakeLists.txt` |
 | `engine_player` | Executable | `engine/src/player/CMakeLists.txt` |
 | `asset_compiler` | Executable | `engine/src/tools/CMakeLists.txt` |
-| `se_world_flatten` | Executable | `engine/src/tools/CMakeLists.txt` |
+| `scene_flatten` | Executable | `engine/src/tools/CMakeLists.txt` |
 | `slint_binding_gen` | Executable | `engine/src/tools/CMakeLists.txt` |
 
 ## Adding Source Files

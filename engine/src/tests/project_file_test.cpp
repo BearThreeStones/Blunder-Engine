@@ -72,6 +72,22 @@ int main() {
     expect_true("rejects yaml without name", !readProjectFile(root, info));
   }
 
+  {
+    const fs::path root = makeTempDir("startup_scene");
+    ProjectInfo out_info;
+    out_info.root = root;
+    out_info.name = "Startup Demo";
+    out_info.startup_scene = "assets/Scenes/main.scene.asset";
+    expect_true("write project info with startup_scene",
+                writeProjectInfo(out_info));
+
+    ProjectInfo in_info;
+    expect_true("read project info with startup_scene",
+                readProjectFile(root, in_info));
+    expect_true("startup_scene roundtrip",
+                in_info.startup_scene == "assets/Scenes/main.scene.asset");
+  }
+
   if (g_failures != 0) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

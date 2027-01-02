@@ -9,10 +9,10 @@ namespace Blunder {
 /// Consumes the argv token after `--project-root`.
 ///
 /// Windows (and some IDEs) split an unquoted path on spaces, so
-/// `E:/Blunder Projects/Test` arrives as `E:/Blunder` then `Projects/Test`.
-/// While the next token is not a flag / stop token and the joined path
-/// exists, keep appending so the longer real directory wins over a prefix
-/// that also exists (`E:\Blunder`).
+/// `<projects>/Blunder Projects/Test` arrives as `<projects>/Blunder` then
+/// `Projects/Test`. While the next token is not a flag / stop token and the
+/// joined path exists, keep appending so the longer real directory wins over
+/// a prefix that also exists (`<projects>/Blunder`).
 inline bool takeSpacedExistingPath(int argc, char** argv, int& i,
                                    std::filesystem::path& out,
                                    bool (*is_stop_token)(const char*)) {

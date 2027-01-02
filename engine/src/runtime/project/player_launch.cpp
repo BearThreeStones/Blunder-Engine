@@ -42,6 +42,59 @@ std::string jsonStringField(const std::string& body, const char* key) {
   return body.substr(q1 + 1, q2 - q1 - 1);
 }
 
+std::string readProjectStartupScene(const std::filesystem::path& project_root) {
+  std::error_code ec;
+  const std::filesystem::path file = project_root / "project.blunder";
+  if (!std::filesystem::is_regular_file(file, ec)) {
+    return {};
+  }
+  std::ifstream in(file);
+  if (!in) {
+    return {};
+  }
+  auto trim = [](std::string s) {
+    while (!s.empty() &&
+           std::isspace(static_cast<unsigned char>(s.front()))) {
+      s.erase(s.begin());
+    }
+    while (!s.empty() &&
+           std::isspace(static_cast<unsigned char>(s.back()))) {
+      s.pop_back();
+    }
+    return s;
+  };
+  std::string line;
+  while (std::getline(in, line)) {
+    // Only match top-level keys (no leading indentation).
+    if (line.empty() || std::isspace(static_cast<unsigned char>(line.front())) ||
+        line.front() == '#') {
+      continue;
+    }
+    constexpr const char* kKey = "startup_scene:";
+    constexpr size_t kKeyLen = 14;
+    if (line.compare(0, kKeyLen, kKey) != 0) {
+      continue;
+    }
+    std::string value = trim(line.substr(kKeyLen));
+    if (value.empty()) {
+      return {};
+    }
+    if ((value.front() == '"' || value.front() == '\'') && value.size() >= 2) {
+      const char quote = value.front();
+      const size_t close = value.find(quote, 1);
+      if (close != std::string::npos) {
+        return value.substr(1, close - 1);
+      }
+    }
+    const size_t hash = value.find(" #");
+    if (hash != std::string::npos) {
+      value = trim(value.substr(0, hash));
+    }
+    return value;
+  }
+  return {};
+}
+
 bool loadPlayerSidecar(const std::filesystem::path& exe_dir,
                        std::filesystem::path& project_root,
                        std::string& scene) {
@@ -76,9 +129,6 @@ bool loadPlayerSidecar(const std::filesystem::path& exe_dir,
     return false;
   }
   project_root = root;
-  if (scene.empty()) {
-    scene = "assets/Scenes/se-world.scene.asset";
-  }
   return true;
 }
 
@@ -356,10 +406,13 @@ PlayerLaunch parsePlayerLaunch(int argc, char** argv) {
     }
   }
   if (scene.empty()) {
+    scene = readProjectStartupScene(project_root);
+  }
+  if (scene.empty()) {
     options.ok = false;
     options.error =
-        "Missing --scene <virtual-path-or-guid>. Pass the Play entry scene "
-        "asset.";
+        "Missing --scene <virtual-path-or-guid>. Pass --scene, set \"scene\" "
+        "in player.json, or configure startup_scene in project.blunder.";
     return options;
   }
 

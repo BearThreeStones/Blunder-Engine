@@ -1,4 +1,4 @@
-#include "runtime/function/scene/se_world_flatten.h"
+#include "runtime/function/scene/scene_flatten.h"
 #include "runtime/project/editor_session_restore.h"
 
 #include <cgltf.h>
@@ -83,7 +83,7 @@ bool containsAnyLowerToken(const eastl::string& lower,
 }
 
 bool shouldSkipSuite(const eastl::string& filepath,
-                     const SeWorldFlattenRules& rules) {
+                     const SceneFlattenRules& rules) {
   if (rules.skip_suite_tokens.empty()) {
     return false;
   }
@@ -92,7 +92,7 @@ bool shouldSkipSuite(const eastl::string& filepath,
 }
 
 bool isSetFilepath(const eastl::string& filepath,
-                   const SeWorldFlattenRules& rules) {
+                   const SceneFlattenRules& rules) {
   if (rules.set_path_tokens.empty()) {
     return false;
   }
@@ -101,7 +101,7 @@ bool isSetFilepath(const eastl::string& filepath,
 }
 
 bool isLibraryOrPropFilepath(const eastl::string& filepath,
-                             const SeWorldFlattenRules& rules) {
+                             const SceneFlattenRules& rules) {
   const eastl::string lower = toLowerCopy(genericSlash(filepath));
   if (!rules.library_path_tokens.empty()) {
     return containsAnyLowerToken(lower, rules.library_path_tokens);
@@ -114,7 +114,7 @@ bool isLibraryOrPropFilepath(const eastl::string& filepath,
 /// bake their primitive `collision_info` shapes as query-only Areas
 /// (layer 5 = bit 16).
 bool looksLikeAreaOnlyColliderLibrary(const fs::path& path,
-                                      const SeWorldFlattenRules& rules) {
+                                      const SceneFlattenRules& rules) {
   if (rules.area_only_collider_tokens.empty()) {
     return false;
   }
@@ -124,8 +124,8 @@ bool looksLikeAreaOnlyColliderLibrary(const fs::path& path,
 }
 
 const char* resolveMissingAssetIdAlias(const eastl::string& asset_id,
-                                       const SeWorldFlattenRules& rules) {
-  for (const SeWorldFlattenAssetIdAlias& alias :
+                                       const SceneFlattenRules& rules) {
+  for (const SceneFlattenAssetIdAlias& alias :
        rules.missing_asset_id_aliases) {
     if (alias.from_id == asset_id && !alias.to_id.empty()) {
       return alias.to_id.c_str();
@@ -137,15 +137,15 @@ const char* resolveMissingAssetIdAlias(const eastl::string& asset_id,
 /// Assigns project-configured gameplay groups based on the library path of an
 /// instanced prop (first matching rule wins).
 void appendGameplayGroupsForLibrary(const fs::path& path,
-                                    const SeWorldFlattenRules& rules,
+                                    const SceneFlattenRules& rules,
                                     eastl::vector<eastl::string>& out_groups,
-                                    SeWorldFlattenStats& stats) {
+                                    SceneFlattenStats& stats) {
   if (rules.gameplay_group_rules.empty()) {
     return;
   }
   const eastl::string lower =
       toLowerCopy(genericSlash(eastl::string(path.generic_string().c_str())));
-  for (const SeWorldFlattenGameplayGroupRule& rule :
+  for (const SceneFlattenGameplayGroupRule& rule :
        rules.gameplay_group_rules) {
     if (rule.path_contains.empty()) {
       continue;
@@ -172,7 +172,7 @@ void appendGameplayGroupsForLibrary(const fs::path& path,
 }
 
 bool looksLikeMultiGeoLibrary(const fs::path& path,
-                              const SeWorldFlattenRules& rules) {
+                              const SceneFlattenRules& rules) {
   if (rules.multi_geo_library_tokens.empty()) {
     return false;
   }
@@ -396,9 +396,9 @@ bool nodeHasDrawableMesh(const cgltf_node* node) {
 }
 
 struct FlattenBaker {
-  const SeWorldFlattenOptions* options{nullptr};
-  const SeWorldFlattenRules* rules{nullptr};
-  SeWorldFlattenStats* stats{nullptr};
+  const SceneFlattenOptions* options{nullptr};
+  const SceneFlattenRules* rules{nullptr};
+  SceneFlattenStats* stats{nullptr};
   Scene* scene{nullptr};
   eastl::hash_map<eastl::string, AssetIndexEntry> index;
   eastl::hash_map<eastl::string, cgltf_data*> documents;
@@ -543,7 +543,7 @@ struct FlattenBaker {
     const cgltf_result buffers =
         cgltf_load_buffers(&parse_options, data, absolute.string().c_str());
     if (buffers != cgltf_result_success) {
-      LOG_WARN("[se-world-flatten] cgltf_load_buffers failed for {} ({})",
+      LOG_WARN("[scene-flatten] cgltf_load_buffers failed for {} ({})",
                absolute.generic_string().c_str(), static_cast<int>(buffers));
     }
     documents[key] = data;
@@ -570,7 +570,7 @@ struct FlattenBaker {
     std::error_code ec;
     if (!fs::is_regular_file(source, ec)) {
       if (!required) {
-        LOG_WARN("[se-world-flatten] optional sidecar missing {}",
+        LOG_WARN("[scene-flatten] optional sidecar missing {}",
                  source.generic_string().c_str());
         return true;
       }
@@ -588,8 +588,11 @@ struct FlattenBaker {
     if (ec || rel.empty() || pathEscapesRoot(rel)) {
       return {};
     }
+    const char* subfolder = options->resources_subfolder.empty()
+                                ? "flattened"
+                                : options->resources_subfolder.c_str();
     const fs::path dest_root =
-        options->file_system->getResourcesRoot() / "se-world";
+        options->file_system->getResourcesRoot() / subfolder;
     const fs::path dest_gltf = (dest_root / rel).lexically_normal();
     if (!pathIsUnder(dest_gltf, dest_root)) {
       return {};
@@ -658,7 +661,7 @@ struct FlattenBaker {
     if (options->import_service != nullptr && options->file_system != nullptr) {
       import_path = stageGltfWithSidecars(godot_absolute);
       if (import_path.empty()) {
-        LOG_WARN("[se-world-flatten] failed to stage glTF {}",
+        LOG_WARN("[scene-flatten] failed to stage glTF {}",
                  godot_absolute.generic_string().c_str());
         return {};
       }
@@ -690,13 +693,13 @@ struct FlattenBaker {
           guid = imported.guid;
           ++stats->imported_mesh_assets;
         } else {
-          LOG_WARN("[se-world-flatten] Import failed for {}",
+          LOG_WARN("[scene-flatten] Import failed for {}",
                    import_path.generic_string().c_str());
         }
       } else {
         const eastl::string source_virtual = virtualSourceFromStaged(import_path);
         if (source_virtual.empty()) {
-          LOG_WARN("[se-world-flatten] missing staged source for {}",
+          LOG_WARN("[scene-flatten] missing staged source for {}",
                    import_path.generic_string().c_str());
         } else {
           MeshAssetDescriptor descriptor{};
@@ -791,7 +794,7 @@ struct FlattenBaker {
         found = index.find(eastl::string(alias_id));
         if (found != index.end()) {
           ++stats->aliased_missing_id;
-          LOG_INFO("[se-world-flatten] alias missing asset id {} -> {} ({})",
+          LOG_INFO("[scene-flatten] alias missing asset id {} -> {} ({})",
                    asset_id.c_str(), alias_id, found->second.name.c_str());
         }
       }
@@ -799,7 +802,7 @@ struct FlattenBaker {
     if (found == index.end()) {
       ++stats->skipped_missing_id;
       stats->skipped_ids.push_back(asset_id);
-      LOG_WARN("[se-world-flatten] skip missing asset id {}", asset_id.c_str());
+      LOG_WARN("[scene-flatten] skip missing asset id {}", asset_id.c_str());
       return;
     }
     const AssetIndexEntry& entry = found->second;
@@ -810,7 +813,7 @@ struct FlattenBaker {
 
     for (const eastl::string& stacked : expand_stack) {
       if (stacked == asset_id) {
-        LOG_WARN("[se-world-flatten] skip cycle at {}", asset_id.c_str());
+        LOG_WARN("[scene-flatten] skip cycle at {}", asset_id.c_str());
         return;
       }
     }
@@ -820,7 +823,7 @@ struct FlattenBaker {
     if (!fs::is_regular_file(absolute, ec)) {
       ++stats->skipped_missing_file;
       stats->skipped_ids.push_back(asset_id);
-      LOG_WARN("[se-world-flatten] skip missing glTF {} ({})",
+      LOG_WARN("[scene-flatten] skip missing glTF {} ({})",
                absolute.generic_string().c_str(), asset_id.c_str());
       return;
     }
@@ -828,7 +831,7 @@ struct FlattenBaker {
     cgltf_data* child_data = loadGltf(absolute);
     if (child_data == nullptr) {
       ++stats->skipped_missing_file;
-      LOG_WARN("[se-world-flatten] skip unreadable glTF {}",
+      LOG_WARN("[scene-flatten] skip unreadable glTF {}",
                absolute.generic_string().c_str());
       return;
     }
@@ -953,7 +956,7 @@ struct FlattenBaker {
 
 }  // namespace
 
-bool SeWorldFlattenRules::loadFromFile(const fs::path& path) {
+bool SceneFlattenRules::loadFromFile(const fs::path& path) {
   eastl::string text;
   if (!readTextFile(path, text)) {
     return false;
@@ -961,7 +964,7 @@ bool SeWorldFlattenRules::loadFromFile(const fs::path& path) {
   return loadFromYamlText(text);
 }
 
-bool SeWorldFlattenRules::loadFromYamlText(const eastl::string& yaml_text) {
+bool SceneFlattenRules::loadFromYamlText(const eastl::string& yaml_text) {
   clear();
   if (yaml_text.empty()) {
     return true;
@@ -994,7 +997,7 @@ bool SeWorldFlattenRules::loadFromYamlText(const eastl::string& yaml_text) {
         if (!item || !item.IsMap()) {
           continue;
         }
-        SeWorldFlattenAssetIdAlias alias{};
+        SceneFlattenAssetIdAlias alias{};
         if (const YAML::Node from = item["from_id"]; from && from.IsScalar()) {
           alias.from_id = from.as<std::string>().c_str();
         }
@@ -1012,7 +1015,7 @@ bool SeWorldFlattenRules::loadFromYamlText(const eastl::string& yaml_text) {
         if (!item || !item.IsMap()) {
           continue;
         }
-        SeWorldFlattenGameplayGroupRule rule{};
+        SceneFlattenGameplayGroupRule rule{};
         if (const YAML::Node pc = item["path_contains"]; pc && pc.IsScalar()) {
           rule.path_contains = pc.as<std::string>().c_str();
         }
@@ -1024,25 +1027,25 @@ bool SeWorldFlattenRules::loadFromYamlText(const eastl::string& yaml_text) {
     }
     return true;
   } catch (const YAML::Exception& ex) {
-    LOG_WARN("[se-world-flatten] rules YAML parse failed: {}", ex.what());
+    LOG_WARN("[scene-flatten] rules YAML parse failed: {}", ex.what());
     clear();
     return false;
   }
 }
 
-SeWorldFlattenStats bakeSeWorldFlattenScene(const SeWorldFlattenOptions& options,
-                                            Scene& out_scene) {
-  SeWorldFlattenStats stats;
+SceneFlattenStats bakeSceneFlattenScene(const SceneFlattenOptions& options,
+                                         Scene& out_scene) {
+  SceneFlattenStats stats;
   if (options.layout_gltf.empty() || options.asset_index_json.empty()) {
     stats.error_message = "layout glTF and asset_index.json are required";
     return stats;
   }
 
-  SeWorldFlattenRules loaded_rules;
-  const SeWorldFlattenRules* active_rules = &options.rules;
+  SceneFlattenRules loaded_rules;
+  const SceneFlattenRules* active_rules = &options.rules;
   if (options.rules.empty() && !options.rules_yaml.empty()) {
     if (!loaded_rules.loadFromFile(options.rules_yaml)) {
-      stats.error_message = "failed to load se_world_flatten rules YAML";
+      stats.error_message = "failed to load scene_flatten rules YAML";
       return stats;
     }
     active_rules = &loaded_rules;
@@ -1076,7 +1079,7 @@ SeWorldFlattenStats bakeSeWorldFlattenScene(const SeWorldFlattenOptions& options
     baker.used_names.insert(entity.name);
   }
 
-  eastl::string root_stem("SE-world");
+  eastl::string root_stem("FlattenedScene");
   if (layout->scene != nullptr && layout->scene->name != nullptr &&
       layout->scene->name[0] != '\0') {
     root_stem = layout->scene->name;
@@ -1089,9 +1092,21 @@ SeWorldFlattenStats bakeSeWorldFlattenScene(const SeWorldFlattenOptions& options
   ++stats.grouping_entities;
   baker.visitGltf(layout, root_name, FlattenKind::root, options.layout_gltf);
 
+  eastl::string scene_virtual_path;
+  if (options.file_system != nullptr && !options.output_scene.empty()) {
+    std::error_code ec;
+    const fs::path rel =
+        fs::relative(options.output_scene, options.file_system->getAssetRoot(), ec);
+    if (!ec && !rel.empty() && !pathEscapesRoot(rel)) {
+      scene_virtual_path = eastl::string("assets/") + rel.generic_string().c_str();
+    }
+  }
+
   if (options.asset_registry != nullptr) {
-    eastl::string existing = options.asset_registry->findGuidForPath(
-        eastl::string(k_se_world_scene_virtual_path));
+    eastl::string existing;
+    if (!scene_virtual_path.empty()) {
+      existing = options.asset_registry->findGuidForPath(scene_virtual_path);
+    }
     if (existing.empty()) {
       existing = options.asset_registry->allocateGuid();
     }
@@ -1104,9 +1119,9 @@ SeWorldFlattenStats bakeSeWorldFlattenScene(const SeWorldFlattenOptions& options
   return stats;
 }
 
-SeWorldFlattenStats bakeSeWorldFlatten(const SeWorldFlattenOptions& options) {
+SceneFlattenStats bakeSceneFlatten(const SceneFlattenOptions& options) {
   Scene scene;
-  SeWorldFlattenStats stats = bakeSeWorldFlattenScene(options, scene);
+  SceneFlattenStats stats = bakeSceneFlattenScene(options, scene);
   if (!stats.success) {
     return stats;
   }
@@ -1128,12 +1143,18 @@ SeWorldFlattenStats bakeSeWorldFlatten(const SeWorldFlattenOptions& options) {
     return stats;
   }
   if (options.asset_registry != nullptr && options.file_system != nullptr) {
-    (void)options.asset_registry->ensureSceneAssetRegistered(
-        eastl::string(k_se_world_scene_virtual_path));
-    (void)options.asset_registry->save();
+    std::error_code ec;
+    const fs::path rel =
+        fs::relative(options.output_scene, options.file_system->getAssetRoot(), ec);
+    if (!ec && !rel.empty() && !pathEscapesRoot(rel)) {
+      const eastl::string scene_virtual_path =
+          eastl::string("assets/") + rel.generic_string().c_str();
+      (void)options.asset_registry->ensureSceneAssetRegistered(scene_virtual_path);
+      (void)options.asset_registry->save();
+    }
   }
   LOG_INFO(
-      "[se-world-flatten] wrote {} (layout={}, nested={}, grouping={}, "
+      "[scene-flatten] wrote {} (layout={}, nested={}, grouping={}, "
       "skip_id={}, alias_id={}, skip_file={}, meshes={}, col={} [box={}, "
       "sphere={}, capsule={}, cylinder={}, trimesh={}, static={}, area={}], "
       "topple={}, wiggle={})",

@@ -92,6 +92,8 @@ struct ProjectInfo {
   eastl::string name;
   /// Optional subdirectory under `%LOCALAPPDATA%/Blunder/`. Empty falls back to `name`.
   eastl::string save_subdir;
+  /// Optional default startup scene virtual path (e.g. "assets/Scenes/main.scene.asset").
+  eastl::string startup_scene;
   std::filesystem::path root;
   ProjectUiTheme ui_theme{};
   ProjectInputSettings input_settings{};

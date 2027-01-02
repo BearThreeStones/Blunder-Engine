@@ -14,26 +14,26 @@ class AssetRegistry;
 class FileSystem;
 class Scene;
 
-struct SeWorldFlattenAssetIdAlias {
+struct SceneFlattenAssetIdAlias {
   eastl::string from_id;
   eastl::string to_id;
 };
 
-struct SeWorldFlattenGameplayGroupRule {
+struct SceneFlattenGameplayGroupRule {
   eastl::string path_contains;
   eastl::vector<eastl::string> groups;
 };
 
 /// Data-driven per-project rules replacing hardcoded asset suite, collider,
-/// alias, gameplay group, and multi-GEO checks inside `se_world_flatten`.
-struct BLUNDER_CORE_API SeWorldFlattenRules {
+/// alias, gameplay group, and multi-GEO checks inside `scene_flatten`.
+struct BLUNDER_CORE_API SceneFlattenRules {
   eastl::vector<eastl::string> skip_suite_tokens;
   eastl::vector<eastl::string> set_path_tokens;
   eastl::vector<eastl::string> library_path_tokens;
   eastl::vector<eastl::string> area_only_collider_tokens;
   eastl::vector<eastl::string> multi_geo_library_tokens;
-  eastl::vector<SeWorldFlattenAssetIdAlias> missing_asset_id_aliases;
-  eastl::vector<SeWorldFlattenGameplayGroupRule> gameplay_group_rules;
+  eastl::vector<SceneFlattenAssetIdAlias> missing_asset_id_aliases;
+  eastl::vector<SceneFlattenGameplayGroupRule> gameplay_group_rules;
 
   bool empty() const {
     return skip_suite_tokens.empty() && set_path_tokens.empty() &&
@@ -55,7 +55,7 @@ struct BLUNDER_CORE_API SeWorldFlattenRules {
   bool loadFromYamlText(const eastl::string& yaml_text);
 };
 
-struct SeWorldFlattenOptions {
+struct SceneFlattenOptions {
   std::filesystem::path layout_gltf;
   std::filesystem::path asset_index_json;
   std::filesystem::path godot_root;
@@ -63,15 +63,16 @@ struct SeWorldFlattenOptions {
   /// Optional project rules YAML (loaded when `rules` is empty).
   std::filesystem::path rules_yaml;
   /// In-memory rules overriding `rules_yaml` when non-empty.
-  SeWorldFlattenRules rules;
+  SceneFlattenRules rules;
   /// When set, reachable library/set/prop glTFs Import as Mesh Assets.
   AssetImportService* import_service{nullptr};
   AssetRegistry* asset_registry{nullptr};
   FileSystem* file_system{nullptr};
-  eastl::string mesh_assets_folder{"assets/Meshes/se-world"};
+  eastl::string mesh_assets_folder{"assets/Meshes/flattened"};
+  eastl::string resources_subfolder{"flattened"};
 };
 
-struct SeWorldFlattenStats {
+struct SceneFlattenStats {
   bool success{false};
   eastl::string error_message;
   int grouping_entities{0};
@@ -99,10 +100,10 @@ struct SeWorldFlattenStats {
 
 /// Offline bake of Godot `instance_asset_id` extras into one flat Scene Asset.
 /// Runtime load must not consult `asset_index.json`.
-BLUNDER_CORE_API SeWorldFlattenStats bakeSeWorldFlatten(const SeWorldFlattenOptions& options);
+BLUNDER_CORE_API SceneFlattenStats bakeSceneFlatten(const SceneFlattenOptions& options);
 
 /// Same bake into an in-memory Scene (no file write). `stats.success` still set.
-BLUNDER_CORE_API SeWorldFlattenStats bakeSeWorldFlattenScene(const SeWorldFlattenOptions& options,
-                                            Scene& out_scene);
+BLUNDER_CORE_API SceneFlattenStats bakeSceneFlattenScene(const SceneFlattenOptions& options,
+                                                         Scene& out_scene);
 
 }  // namespace Blunder

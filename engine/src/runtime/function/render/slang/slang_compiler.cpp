@@ -98,7 +98,7 @@ bool tryLoadSlangFile(const char* path, SlangFile& out_file,
     appendAncestorCandidates(candidates, cwd, file_path);
   }
 
-  // Cursor MCP cwd is often the workspace (E:\Dev), which has no engine/shaders
+  // MCP/tool cwd may be a parent workspace directory without an engine/shaders
   // parent. Walk from the exe dir too (GetModuleFileName / equivalent).
   const fs::path exe_path = queryExecutablePath();
   if (!exe_path.empty()) {
