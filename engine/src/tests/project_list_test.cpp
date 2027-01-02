@@ -2,6 +2,7 @@
 #include "runtime/project/project_file.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 
@@ -81,6 +82,32 @@ int main() {
     expect_true("still listed after delete", list.entries().size() == 1);
     expect_true("path unchanged", list.entries()[0].path == stored_path);
     expect_true("missing marked", list.entries()[0].missing);
+  }
+
+  {
+    const fs::path custom_dir = base / "custom_projects";
+    const char* prev_env = std::getenv("BLUNDER_PROJECTS_DIR");
+    const std::string saved_env = prev_env != nullptr ? prev_env : "";
+    const bool had_env = prev_env != nullptr;
+#if defined(_WIN32)
+    _putenv_s("BLUNDER_PROJECTS_DIR", custom_dir.string().c_str());
+#else
+    setenv("BLUNDER_PROJECTS_DIR", custom_dir.string().c_str(), 1);
+#endif
+    const fs::path resolved = defaultProjectsDirectory();
+    expect_true("BLUNDER_PROJECTS_DIR honored",
+                fs::weakly_canonical(resolved) ==
+                    fs::weakly_canonical(custom_dir));
+    expect_true("BLUNDER_PROJECTS_DIR created", fs::is_directory(custom_dir));
+#if defined(_WIN32)
+    _putenv_s("BLUNDER_PROJECTS_DIR", had_env ? saved_env.c_str() : "");
+#else
+    if (had_env) {
+      setenv("BLUNDER_PROJECTS_DIR", saved_env.c_str(), 1);
+    } else {
+      unsetenv("BLUNDER_PROJECTS_DIR");
+    }
+#endif
   }
 
   if (g_failures != 0) {

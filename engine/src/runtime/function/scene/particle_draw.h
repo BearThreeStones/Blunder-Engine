@@ -10,14 +10,14 @@
 
 namespace Blunder {
 
-/// CPU stamps for GPUParticles snow (billboard) and MultiMesh footprints
+/// CPU stamps for GPUParticles (billboard) and MultiMesh surface decals
 /// (ground quads). Overlay consumes this list each frame.
 struct ParticleStamp {
   Vec3 position{0.0f};
   Vec3 color{1.0f};
   float size{0.2f};
   float alpha{1.0f};
-  /// 0 = camera billboard (snow), 1 = XY ground quad (footprint).
+  /// 0 = camera billboard (ambient particle), 1 = XY ground quad (surface decal).
   int kind{0};
 };
 

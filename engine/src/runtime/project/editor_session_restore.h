@@ -27,20 +27,21 @@ struct EditorSessionRestoreRecord {
   DockLayoutSnapshot dock;
 };
 
-inline constexpr const char* k_se_world_scene_virtual_path =
-    "assets/Scenes/se-world.scene.asset";
-
 /// Windowed Editor Session Live open order (no adapters): `--scene`, then a
-/// GUID that still resolves, then env startup, then `project_se_world_scene`
-/// when that file exists, then the compiled default (`pick_test`).
+/// GUID that still resolves, then env startup, then `project_startup_scene`
+/// (from `project.blunder` `startup_scene` when that file exists), then the
+/// compiled default (or empty scene if none exists).
 BLUNDER_CORE_API eastl::string resolveWindowedLiveScenePath(
     eastl::string_view cli_scene, eastl::string_view remembered_guid,
     eastl::string_view guid_resolved_path, eastl::string_view env_startup,
     eastl::string_view compiled_default,
-    eastl::string_view project_se_world_scene = {});
+    eastl::string_view project_startup_scene = {});
 
-/// `assets/Scenes/se-world.scene.asset` when that file exists in the Project.
-BLUNDER_CORE_API eastl::string projectSeWorldScenePathIfExists(const FileSystem& file_system);
+/// Returns `project.blunder`'s configured `startup_scene` when that file exists
+/// in the Project; otherwise logs a warning (if configured but missing) and
+/// returns empty.
+BLUNDER_CORE_API eastl::string projectStartupScenePathIfExists(
+    const FileSystem& file_system);
 
 BLUNDER_CORE_API bool loadEditorSessionRestore(const std::filesystem::path& path,
                               EditorSessionRestoreRecord& out);

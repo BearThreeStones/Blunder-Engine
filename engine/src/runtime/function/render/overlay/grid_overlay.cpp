@@ -375,7 +375,7 @@ void GridOverlay::draw(VkCommandBuffer cmd, const OverlayState& state) {
     grid_ubo.steps[i] = glm::vec4(s, s, 0.0f, 0.0f);
   }
 
-  // Center on look-at focal (orbit target), not camera ground footprint — Iso was missing
+  // Center on look-at focal (orbit target), not camera ground projection — Iso was missing
   // the grid at the origin because the quad followed the camera projection (G112).
   const glm::vec3 plane_center = gridFocalPointOnPlane(state, plane_normal);
   grid_ubo.quad_center = glm::vec4(plane_center, 1.0f);

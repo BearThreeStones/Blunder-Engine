@@ -734,8 +734,8 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     if ((receiver & kReceiverUnlitBit) != 0)
     {
         // Paper/unlit cards still need the same display transform as lit pixels.
-        // Skipping Reinhard+sRGB let near-white snow/path albedo (and Godot paper
-        // cards) write straight into the UNORM target and wash the hub white.
+        // Skipping Reinhard+sRGB let near-white unlit albedo write straight into
+        // the UNORM target and blow out bright surfaces.
         float wear = paperWearAt(worldPos);
         float3 paper = lerp(albedo, lerp(albedo, float3(0.65, 0.69, 0.57), 0.35), wear);
         return float4(finalizeWorldDisplay(paper), 1.0);
@@ -915,9 +915,9 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     }
     if (ubo.lookFlags.w > 0.5)
     {
-        // HDR glow above 1.0 scaled by world.tscn glow_strength, glow_bloom,
-        // and glow_levels/3. Do not sample raw unlit G-buffer albedo here or
-        // snow washes white even in shadow.
+        // HDR glow above 1.0 scaled by environment glow strength/bloom/levels.
+        // Do not sample raw unlit G-buffer albedo here or bright surfaces wash
+        // white even in shadow.
         float3 excess = max(color - float3(1.0, 1.0, 1.0), float3(0.0, 0.0, 0.0));
         color += excess * ubo.glowLut.x * ubo.glowLut.y * max(ubo.glowLut.z, 0.0);
     }

@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -236,6 +237,90 @@ int main() {
     const PlayerLaunch opts =
         parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
     expect_true("bad position rejected", !opts.ok);
+  }
+
+  {
+    const fs::path tmp =
+        fs::temp_directory_path() / "blunder_player_launch_startup_scene";
+    fs::remove_all(tmp);
+    fs::create_directories(tmp);
+    {
+      std::ofstream out(tmp / "project.blunder");
+      out << "name: StartupGame\n"
+          << "startup_scene: assets/Scenes/main.scene.asset\n";
+    }
+    std::vector<std::string> args = {"engine_player", "--project-root",
+                                     tmp.generic_string()};
+    auto argv = makeArgv(args);
+    const PlayerLaunch opts =
+        parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+    expect_true("project startup_scene resolves without --scene", opts.ok);
+    expect_true("resolved startup_scene matches project.blunder",
+                opts.scene == "assets/Scenes/main.scene.asset");
+    fs::remove_all(tmp);
+  }
+
+  {
+    const fs::path tmp =
+        fs::temp_directory_path() / "blunder_player_launch_no_startup_scene";
+    fs::remove_all(tmp);
+    fs::create_directories(tmp);
+    {
+      std::ofstream out(tmp / "project.blunder");
+      out << "name: NoStartupGame\n";
+    }
+    std::vector<std::string> args = {"engine_player", "--project-root",
+                                     tmp.generic_string()};
+    auto argv = makeArgv(args);
+    const PlayerLaunch opts =
+        parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+    expect_true("missing startup_scene fails cleanly", !opts.ok);
+    expect_true("error mentions scene and startup_scene",
+                opts.error.find("scene") != std::string::npos &&
+                    opts.error.find("startup_scene") != std::string::npos);
+    fs::remove_all(tmp);
+  }
+
+  {
+    const fs::path tmp =
+        fs::temp_directory_path() / "blunder_player_launch_sidecar_startup";
+    fs::remove_all(tmp);
+    const fs::path proj = tmp / "project";
+    fs::create_directories(proj);
+    {
+      std::ofstream out(tmp / "player.json");
+      out << "{ \"projectRoot\": \"project\" }\n";
+    }
+    const fs::path old_cwd = fs::current_path();
+    fs::current_path(tmp);
+    {
+      std::ofstream out(proj / "project.blunder");
+      out << "name: SidecarNoStartup\n";
+    }
+    {
+      std::vector<std::string> args = {"engine_player"};
+      auto argv = makeArgv(args);
+      const PlayerLaunch opts =
+          parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+      expect_true("sidecar without scene or startup_scene fails", !opts.ok);
+      expect_true("sidecar error mentions startup_scene",
+                  opts.error.find("startup_scene") != std::string::npos);
+    }
+    {
+      std::ofstream out(proj / "project.blunder");
+      out << "name: SidecarStartup\n"
+          << "startup_scene: \"assets/Scenes/entry.scene.asset\"\n";
+    }
+    {
+      std::vector<std::string> args = {"engine_player"};
+      auto argv = makeArgv(args);
+      const PlayerLaunch opts =
+          parsePlayerLaunch(static_cast<int>(argv.size()), argv.data());
+      expect_true("sidecar uses project.blunder startup_scene",
+                  opts.ok && opts.scene == "assets/Scenes/entry.scene.asset");
+    }
+    fs::current_path(old_cwd);
+    fs::remove_all(tmp);
   }
 
   if (g_failures != 0) {

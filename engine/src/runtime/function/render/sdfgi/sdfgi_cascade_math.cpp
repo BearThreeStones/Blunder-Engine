@@ -430,7 +430,7 @@ SdfgiMeshExclusionReason classifyMeshForSdfgi(
     return SdfgiMeshExclusionReason::DynamicEntity;
   }
 
-  // Gameplay foliage groups assigned by se_world_flatten / scene authoring.
+  // Gameplay foliage groups assigned by scene_flatten / scene authoring.
   if (entityOrAncestorInGroup(scene, entity_id, "WiggleBush") ||
       entityOrAncestorInGroup(scene, entity_id, "ToppleFoliage") ||
       entityOrAncestorInGroup(scene, entity_id, "CollisionGrass") ||

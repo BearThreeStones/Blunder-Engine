@@ -157,28 +157,28 @@ target_precompile_headers(scene_mesh_attach_test
 add_test(NAME scene_mesh_attach_test
          COMMAND scene_mesh_attach_test)
 
-add_executable(se_world_flatten_test
-    "se_world_flatten_test.cpp"
+add_executable(scene_flatten_test
+    "scene_flatten_test.cpp"
 )
 
-target_link_libraries(se_world_flatten_test
+target_link_libraries(scene_flatten_test
     PRIVATE blunder_engine_core
 )
 
-target_include_directories(se_world_flatten_test
+target_include_directories(scene_flatten_test
     PRIVATE "${CMAKE_SOURCE_DIR}/engine/3rdparty/cgltf"
 )
 
 if(MSVC)
-    target_compile_options(se_world_flatten_test PRIVATE /Zc:preprocessor)
+    target_compile_options(scene_flatten_test PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(se_world_flatten_test
+target_precompile_headers(scene_flatten_test
     REUSE_FROM blunder_runtime_pch
 )
 
-add_test(NAME se_world_flatten_test
-         COMMAND se_world_flatten_test)
+add_test(NAME scene_flatten_test
+         COMMAND scene_flatten_test)
 
 add_executable(play_reload_scene_test
     "play_reload_scene_test.cpp"

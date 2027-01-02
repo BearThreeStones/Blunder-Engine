@@ -16,21 +16,21 @@ target_precompile_headers(asset_compiler
     REUSE_FROM blunder_runtime_pch
 )
 
-add_executable(se_world_flatten
-    "se_world_flatten/main.cpp"
+add_executable(scene_flatten
+    "scene_flatten/main.cpp"
 )
 
-target_link_libraries(se_world_flatten
+target_link_libraries(scene_flatten
     PRIVATE
         blunder_engine_core
         cgltf
 )
 
 if(MSVC)
-    target_compile_options(se_world_flatten PRIVATE /Zc:preprocessor)
+    target_compile_options(scene_flatten PRIVATE /Zc:preprocessor)
 endif()
 
-target_precompile_headers(se_world_flatten
+target_precompile_headers(scene_flatten
     REUSE_FROM blunder_runtime_pch
 )
 

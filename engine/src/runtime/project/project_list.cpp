@@ -203,19 +203,24 @@ fs::path defaultProjectListStorePath() {
 }
 
 fs::path defaultProjectsDirectory() {
-#if defined(_WIN32)
-  fs::path root = fs::path("E:/") / "Blunder Projects";
-#else
   fs::path root;
-  const char* home = std::getenv("HOME");
-  if (home != nullptr && home[0] != '\0') {
-    root = fs::path(home) / "Blunder Projects";
+  if (const char* env_dir = std::getenv("BLUNDER_PROJECTS_DIR");
+      env_dir != nullptr && env_dir[0] != '\0') {
+    root = fs::path(env_dir);
   } else {
-    root = fs::path("Blunder Projects");
-  }
+#if defined(_WIN32)
+    const char* home = std::getenv("USERPROFILE");
+#else
+    const char* home = std::getenv("HOME");
 #endif
-  std::error_code ec;
-  fs::create_directories(root, ec);
+    if (home != nullptr && home[0] != '\0') {
+      root = fs::path(home) / "Blunder Projects";
+    }
+  }
+  if (!root.empty()) {
+    std::error_code ec;
+    fs::create_directories(root, ec);
+  }
   return root;
 }
 

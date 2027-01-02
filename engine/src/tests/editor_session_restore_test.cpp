@@ -8,6 +8,7 @@
 #include "runtime/function/slint/slint_hot_refresh.h"
 #include "runtime/function/slint/slint_preview.h"
 #include "runtime/project/editor_session_restore.h"
+#include "runtime/project/project_file.h"
 
 #include <cmath>
 #include <cstdio>
@@ -80,16 +81,49 @@ int main() {
                                            "assets/Scenes/pick_test.scene.asset") ==
                   "assets/Scenes/pick_test.scene.asset");
   expect_true(
-      "se-world beats compiled default when present",
+      "project startup_scene beats compiled default when present",
       resolveWindowedLiveScenePath("", "", "", "",
                                    "assets/Scenes/pick_test.scene.asset",
-                                   "assets/Scenes/se-world.scene.asset") ==
-          "assets/Scenes/se-world.scene.asset");
+                                   "assets/Scenes/startup.scene.asset") ==
+          "assets/Scenes/startup.scene.asset");
   expect_true(
-      "compiled default stays pick_test without se-world",
+      "compiled default stays pick_test without project startup_scene",
       resolveWindowedLiveScenePath("", "", "", "",
                                    "assets/Scenes/pick_test.scene.asset", "") ==
           "assets/Scenes/pick_test.scene.asset");
+  {
+    const fs::path proj = makeTempRoot() / "startup_scene_proj";
+    fs::remove_all(proj);
+    fs::create_directories(proj / "Assets" / "Scenes");
+    FileSystem proj_fs;
+    FileSystemInitInfo proj_init;
+    proj_init.project_root = proj;
+    proj_fs.initialize(proj_init);
+    expect_true("missing project.blunder returns empty startup_scene",
+                projectStartupScenePathIfExists(proj_fs).empty());
+    expect_true("write minimal project.blunder",
+                writeProjectFile(proj, "NoStartup"));
+    expect_true("project.blunder without startup_scene returns empty",
+                projectStartupScenePathIfExists(proj_fs).empty());
+    ProjectInfo info;
+    info.root = proj;
+    info.name = "WithStartup";
+    info.startup_scene = "assets/Scenes/startup.scene.asset";
+    expect_true("write project.blunder with startup_scene",
+                writeProjectInfo(info));
+    expect_true("missing startup_scene file returns empty",
+                projectStartupScenePathIfExists(proj_fs).empty());
+    {
+      std::ofstream scene_out(proj / "Assets" / "Scenes" / "startup.scene.asset");
+      scene_out << "{}\n";
+    }
+    expect_true("existing startup_scene returns configured virtual path",
+                projectStartupScenePathIfExists(proj_fs) ==
+                    "assets/Scenes/startup.scene.asset");
+    proj_fs.shutdown();
+    std::error_code ec;
+    fs::remove_all(proj, ec);
+  }
 
   {
     DockManager manager;

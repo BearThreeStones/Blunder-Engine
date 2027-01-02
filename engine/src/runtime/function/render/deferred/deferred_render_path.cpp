@@ -491,7 +491,7 @@ void DeferredRenderPath::createRenderPasses() {
     dependencies[0].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
     // By-region attachment deps do not cover host-written buffers. Without
     // this, one frames-in-flight slot keeps sampling a zero page table / UBO
-    // and the far half of Play toggles between lit snow and a solid shadow.
+    // and distant regions toggle between lit and solid shadow.
     dependencies[2].srcSubpass = VK_SUBPASS_EXTERNAL;
     dependencies[2].dstSubpass = 0;
     dependencies[2].srcStageMask = VK_PIPELINE_STAGE_HOST_BIT |
@@ -1977,31 +1977,6 @@ void DeferredRenderPath::drawGBufferList(VkCommandBuffer cmd,
     vkCmdDrawIndexed(cmd, draw.index_count, 1, 0, 0, 0);
     ++drawn;
   }
-  {
-    static int s_gb = 0;
-    if (s_gb < 4) {
-      ++s_gb;
-      if (FILE* dump = std::fopen(
-              "E:/cursor/stores/bc-a87e1603-397e-40c2-ac5d-d4373b287a4a/"
-              "internal/gizmo-cam.log",
-              "a")) {
-        const glm::vec4 clip =
-            frame_state.projection * frame_state.view *
-            glm::vec4(-60.0f, 40.0f, 650.0f, 1.0f);
-        std::fprintf(dump,
-                     "gbuffer n=%d count=%u drawn=%u skipped=%u idx0=%u "
-                     "clip.w=%.2f ndc=(%.3f,%.3f,%.3f) cam=(%.1f,%.1f,%.1f)\n",
-                     s_gb, opaque_draw_count, drawn, skipped,
-                     opaque_draws[0].index_count, clip.w,
-                     clip.x / std::max(clip.w, 1e-6f),
-                     clip.y / std::max(clip.w, 1e-6f),
-                     clip.z / std::max(clip.w, 1e-6f),
-                     frame_state.camera_position.x, frame_state.camera_position.y,
-                     frame_state.camera_position.z);
-        std::fclose(dump);
-      }
-    }
-  }
 }
 
 void DeferredRenderPath::uploadFroxelUniforms(
@@ -2117,10 +2092,10 @@ void DeferredRenderPath::uploadLightingUniforms(
   if (frame_state.mesh_shadows != nullptr) {
     frame_state.mesh_shadows->applySamplingUniforms(ubo.shadow_sampling);
   }
-  // Live lighting has no IBL. Keep a floor so a clipped directional map
-  // cannot zero albedo (SE-world forest is ~175 m; courtyard far was 60).
-  // Authored world look already has suns, sky, and SDFGI. Stacking
-  // this floor on snow albedo lifts the whole frame, including shadows.
+  // Live lighting has no IBL. Keep a floor so a clipped directional map cannot
+  // zero albedo in large scenes. Authored world environments already provide
+  // directional, sky, and SDFGI lighting; stacking this floor on high-albedo
+  // surfaces lifts shadows.
   ubo.ambient_color = frame_state.environment_enabled
                           ? glm::vec4(0.0f)
                           : glm::vec4(k_live_lighting_ambient_floor);

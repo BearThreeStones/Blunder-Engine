@@ -41,7 +41,12 @@ class BLUNDER_CORE_API ProjectList final {
 BLUNDER_CORE_API std::filesystem::path defaultProjectListStorePath();
 
 /// Canonical parent directory for user-created Projects (not the engine checkout).
-/// Windows: `E:/Blunder Projects`. Ensures the directory exists when possible.
+/// Resolution order:
+/// 1. `BLUNDER_PROJECTS_DIR` environment variable (when non-empty).
+/// 2. User home directory (`USERPROFILE` on Windows, `HOME` on POSIX) +
+///    `/Blunder Projects`.
+/// 3. Empty path if neither environment variable is set.
+/// Ensures the directory exists when non-empty and possible.
 BLUNDER_CORE_API std::filesystem::path defaultProjectsDirectory();
 
 /// Formats Project List last-opened for Manager rows. Unset/non-positive → "—".

@@ -1,9 +1,11 @@
 #include "runtime/project/editor_session_restore.h"
 
+#include "runtime/core/base/macro.h"
 #include "runtime/function/global/engine_host_mode.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/ui/docking/dock_manager.h"
 #include "runtime/platform/file_system/file_system.h"
+#include "runtime/project/project_file.h"
 #include "runtime/resource/asset_registry/asset_registry.h"
 
 #include <fstream>
@@ -353,7 +355,7 @@ eastl::string resolveWindowedLiveScenePath(eastl::string_view cli_scene,
                                            eastl::string_view guid_resolved_path,
                                            eastl::string_view env_startup,
                                            eastl::string_view compiled_default,
-                                           eastl::string_view project_se_world_scene) {
+                                           eastl::string_view project_startup_scene) {
   if (!cli_scene.empty()) {
     return toEastl(cli_scene);
   }
@@ -363,18 +365,34 @@ eastl::string resolveWindowedLiveScenePath(eastl::string_view cli_scene,
   if (!env_startup.empty()) {
     return toEastl(env_startup);
   }
-  if (!project_se_world_scene.empty()) {
-    return toEastl(project_se_world_scene);
+  if (!project_startup_scene.empty()) {
+    return toEastl(project_startup_scene);
   }
   return toEastl(compiled_default);
 }
 
-eastl::string projectSeWorldScenePathIfExists(const FileSystem& file_system) {
-  const std::filesystem::path absolute =
-      file_system.resolveAsset("Scenes/se-world.scene.asset");
-  if (file_system.isFile(absolute)) {
-    return eastl::string(k_se_world_scene_virtual_path);
+eastl::string projectStartupScenePathIfExists(const FileSystem& file_system) {
+  ProjectInfo info;
+  if (!readProjectFile(file_system.getProjectRoot(), info) ||
+      info.startup_scene.empty()) {
+    return {};
   }
+  eastl::string_view relative = info.startup_scene;
+  if (relative.size() >= 7 &&
+      (relative.substr(0, 7) == "assets/" ||
+       relative.substr(0, 7) == "Assets/")) {
+    relative.remove_prefix(7);
+  }
+  const std::filesystem::path absolute =
+      file_system.resolveAsset(std::filesystem::path(relative.data(),
+                                                     relative.data() + relative.size()));
+  if (file_system.isFile(absolute)) {
+    return info.startup_scene;
+  }
+  LOG_WARN(
+      "[editor_session_restore] project.blunder startup_scene '{}' does not "
+      "exist on disk ({}); falling back",
+      info.startup_scene.c_str(), absolute.generic_string().c_str());
   return {};
 }
 
