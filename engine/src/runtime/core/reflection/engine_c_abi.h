@@ -24,7 +24,7 @@
 extern "C" {
 #endif
 
-#define BLUNDER_ENGINE_C_ABI_VERSION 24
+#define BLUNDER_ENGINE_C_ABI_VERSION 25
 
 typedef uint64_t BlunderObjectId;
 typedef uint64_t BlunderBehaviourId;
@@ -459,7 +459,7 @@ BLUNDER_ENGINE_C_API int blunder_camera_get_follow(
     BlunderObjectId id, float* out_floats_16, int* out_flags_2, char* out_mode,
     int mode_cap, char* out_primary_group, int primary_cap,
     char* out_secondary_group, int secondary_cap);
-BLUNDER_ENGINE_C_API int blunder_leash_get_config(
+BLUNDER_ENGINE_C_API int blunder_tether_get_config(
     BlunderObjectId id, float* out_floats_7, int* out_flags_2,
     char* out_primary_group, int primary_cap, char* out_handler_group,
     int handler_cap, char* out_pivot_group, int pivot_cap,
@@ -528,7 +528,7 @@ typedef struct BlunderWalkDrive {
   float walk_match;
   float run_factor;
   float move_gate;
-  float leash_max;
+  float tether_max;
   float sag_gone;
   float spring_power;
   float kid_walk;
@@ -543,7 +543,7 @@ typedef struct BlunderWalkDrive {
   float camera_close;
   float camera_far;
   float camera_zoom_near;
-  float camera_leash_max;
+  float camera_tether_max;
   int pose;
   int ice;
   float stick_x;
@@ -571,11 +571,11 @@ BLUNDER_ENGINE_C_API int blunder_audio_get_bus_volumes(float* out_master,
                                                        float* out_ambience,
                                                        float* out_sfx,
                                                        float* out_ui);
-BLUNDER_ENGINE_C_API int blunder_audio_get_dogwalk_stats(
+BLUNDER_ENGINE_C_API int blunder_audio_get_stats(
     int* out_placed_sources, int* out_music_layers, int* out_music_zones,
     int* out_active_zone, int* out_playing_count);
-BLUNDER_ENGINE_C_API int blunder_particles_get_stats(int* out_snow_alive,
-                                                     int* out_footprints_active,
+BLUNDER_ENGINE_C_API int blunder_particles_get_stats(int* out_particles_alive,
+                                                     int* out_multimesh_active,
                                                      int* out_collision_boxes);
 BLUNDER_ENGINE_C_API int blunder_gpu_particle_configure(
     BlunderObjectId id, int amount, float lifetime, float base_size,
@@ -980,10 +980,11 @@ typedef struct BlunderNativeAbi {
   int (*audio_get_bus_volumes)(float* out_master, float* out_music,
                                float* out_ambience, float* out_sfx,
                                float* out_ui);
-  int (*audio_get_dogwalk_stats)(int* out_placed_sources, int* out_music_layers,
-                                 int* out_music_zones, int* out_active_zone,
-                                 int* out_playing_count);
-  int (*particles_get_stats)(int* out_snow_alive, int* out_footprints_active,
+  int (*audio_get_stats)(int* out_placed_sources, int* out_music_layers,
+                         int* out_music_zones, int* out_active_zone,
+                         int* out_playing_count);
+  int (*particles_get_stats)(int* out_particles_alive,
+                             int* out_multimesh_active,
                              int* out_collision_boxes);
   int (*world_content_get_item_state)(int item_id, int* out_state);
   int (*world_content_set_item_state)(int item_id, int state);
@@ -1025,7 +1026,7 @@ typedef struct BlunderNativeAbi {
                            int* out_flags_2, char* out_mode, int mode_cap,
                            char* out_primary_group, int primary_cap,
                            char* out_secondary_group, int secondary_cap);
-  int (*leash_get_config)(BlunderObjectId id, float* out_floats_7,
+  int (*tether_get_config)(BlunderObjectId id, float* out_floats_7,
                           int* out_flags_2, char* out_primary_group,
                           int primary_cap, char* out_handler_group,
                           int handler_cap, char* out_pivot_group, int pivot_cap,

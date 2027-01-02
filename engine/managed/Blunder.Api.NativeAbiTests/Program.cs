@@ -115,10 +115,10 @@ static unsafe class Program
     static string s_hudImage = "";
     static bool s_hudHasCallback;
     static int s_line3dSetCalls;
-    static ulong s_leashEntityId;
-    static string s_leashPrimaryGroup = "";
-    static string s_leashHandlerGroup = "";
-    static string s_leashPivotGroup = "";
+    static ulong s_tetherEntityId;
+    static string s_tetherPrimaryGroup = "";
+    static string s_tetherHandlerGroup = "";
+    static string s_tetherPivotGroup = "";
     static readonly Dictionary<string, ulong[]> s_groupObjects = new();
     static readonly Dictionary<ulong, Vec3> s_objectPositions = new();
 
@@ -326,7 +326,7 @@ static unsafe class Program
         abi.line3d_path_length = &StubLine3DPathLength;
         abi.audio_set_bus_volumes = &StubAudioSetBusVolumes;
         abi.audio_get_bus_volumes = &StubAudioGetBusVolumes;
-        abi.audio_get_dogwalk_stats = &StubAudioGetDogWalkStats;
+        abi.audio_get_stats = &StubAudioGetStats;
         abi.particles_get_stats = &StubParticlesGetStats;
         abi.world_content_get_item_state = &StubWorldContentGetItemState;
         abi.world_content_set_item_state = &StubWorldContentSetItemState;
@@ -359,7 +359,7 @@ static unsafe class Program
         abi.gameplay_input_set_locomotion = &StubSetLocomotion;
         abi.camera_get_view = &StubCameraGetView;
         abi.camera_get_follow = &StubCameraGetFollow;
-        abi.leash_get_config = &StubLeashGetConfig;
+        abi.tether_get_config = &StubTetherGetConfig;
         abi.gameplay_input_get_frame_id = &StubGameplayInputGetFrameId;
         abi.gameplay_input_get_settings = &StubGameplayInputGetSettings;
         abi.object_get_bone_world_transform = &StubObjectGetBoneWorldTransform;
@@ -446,7 +446,7 @@ static unsafe class Program
         RunObjectHandleRotationSmokeTests();
         RunDebugLogSmokeTests();
 
-        Expect(Native.AbiVersion == 24, "Native.AbiVersion is 24");
+        Expect(Native.AbiVersion == 25, "Native.AbiVersion is 25");
 
         BlunderNativeAbi missingVersion = default;
         bool rejectedMissingVersion = false;
@@ -461,7 +461,7 @@ static unsafe class Program
         Expect(rejectedMissingVersion, "Register must reject null engine_abi_version");
 
         BlunderNativeAbi oldVersion = default;
-        oldVersion.engine_abi_version = &StubAbiVersion23;
+        oldVersion.engine_abi_version = &StubAbiVersion24;
         bool rejectedOldVersion = false;
         try
         {
@@ -470,10 +470,10 @@ static unsafe class Program
         catch (ArgumentException ex)
         {
             rejectedOldVersion =
-                ex.Message.Contains("version 23 is older than 24", StringComparison.Ordinal);
+                ex.Message.Contains("version 24 is older than 25", StringComparison.Ordinal);
         }
         Expect(rejectedOldVersion,
-            "Register must reject v23 ABI before completeness check reads appended slots");
+            "Register must reject v24 ABI before completeness check reads appended slots");
 
         BlunderNativeAbi incomplete = default;
         incomplete.engine_abi_version = &StubAbiVersion;
@@ -619,9 +619,9 @@ static unsafe class Program
             "WorldContent.SetNativeGateOpened callable");
 
         // BlunderWalkDrive layout + GameplayHost.SubmitWalkDrive
-        BlunderWalkDrive drive = new() { dog_cap = 5.5f, leash_max = 6.0f };
+        BlunderWalkDrive drive = new() { dog_cap = 5.5f, tether_max = 6.0f, camera_tether_max = 6.0f };
         Expect(GameplayHost.SubmitWalkDrive(in drive),
-            "GameplayHost.SubmitWalkDrive succeeds via C-ABI v24 walk_submit");
+            "GameplayHost.SubmitWalkDrive succeeds via C-ABI v25 walk_submit");
 
         // Persist predicates + AfterLoad + custom saver line round-trip
         string origSaveDir = Persist.SaveDirectory;
@@ -1008,16 +1008,16 @@ static unsafe class Program
                Math.Abs(vols.Sfx - 0.7f) < 0.001f &&
                Math.Abs(vols.Ui - 0.8f) < 0.001f,
             "GameSettings pushes all 5 volumes to Audio bus C-ABI");
-        Expect(Audio.TryGetDogWalkStats(out DogWalkAudioStats audioStats) &&
+        Expect(Audio.TryGetAudioStats(out AudioStats audioStats) &&
                audioStats.PlacedSources >= 137 &&
                audioStats.MusicLayers == 14 &&
                audioStats.MusicZones >= 8,
-            "Audio.TryGetDogWalkStats returns placed sources / layers / zones");
+            "Audio.TryGetAudioStats returns placed sources / layers / zones");
         Expect(Audio.TryGetParticleStats(out WorldParticleStats fxStats) &&
-               fxStats.SnowAlive > 0 &&
-               fxStats.FootprintsActive > 0 &&
+               fxStats.ParticlesAlive > 0 &&
+               fxStats.MultiMeshActive > 0 &&
                fxStats.CollisionBoxes >= 1,
-            "Audio.TryGetParticleStats returns snow / footprints / boxes");
+            "Audio.TryGetParticleStats returns particles / multimesh / boxes");
         int hostReady = 0;
         int hostReset = 0;
         int hostPostCamera = 0;
@@ -1461,7 +1461,7 @@ static unsafe class Program
     static int StubAbiVersion() => 42;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubAbiVersion23() => 23;
+    static int StubAbiVersion24() => 24;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static ulong StubObjectCreate() => 7;
@@ -3339,9 +3339,9 @@ static unsafe class Program
 
         *outId = 0;
         string target = Utf8ToString(name);
-        if (s_leashEntityId != 0 && target == "Leash")
+        if (s_tetherEntityId != 0 && target == "Tether")
         {
-            *outId = s_leashEntityId;
+            *outId = s_tetherEntityId;
             return Native.Ok;
         }
 
@@ -3542,7 +3542,7 @@ static unsafe class Program
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubAudioGetDogWalkStats(
+    static int StubAudioGetStats(
         int* outPlaced, int* outLayers, int* outZones, int* outActiveZone, int* outPlaying)
     {
         if (outPlaced != null) *outPlaced = 248;
@@ -3555,10 +3555,10 @@ static unsafe class Program
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static int StubParticlesGetStats(
-        int* outSnowAlive, int* outFootprintsActive, int* outCollisionBoxes)
+        int* outParticlesAlive, int* outMultiMeshActive, int* outCollisionBoxes)
     {
-        if (outSnowAlive != null) *outSnowAlive = 12;
-        if (outFootprintsActive != null) *outFootprintsActive = 4;
+        if (outParticlesAlive != null) *outParticlesAlive = 12;
+        if (outMultiMeshActive != null) *outMultiMeshActive = 4;
         if (outCollisionBoxes != null) *outCollisionBoxes = 1;
         return Native.Ok;
     }
@@ -3636,12 +3636,12 @@ static unsafe class Program
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static int StubLeashGetConfig(
+    static int StubTetherGetConfig(
         ulong id, float* floats7, int* flags2,
         byte* primary, int primaryCap, byte* handler, int handlerCap,
         byte* pivot, int pivotCap, byte* anchor, int anchorCap)
     {
-        if (id == 0 || id != s_leashEntityId || floats7 == null || flags2 == null)
+        if (id == 0 || id != s_tetherEntityId || floats7 == null || flags2 == null)
         {
             return Native.Error;
         }
@@ -3655,9 +3655,9 @@ static unsafe class Program
         floats7[6] = 0.1f;
         flags2[0] = 1;
         flags2[1] = 0;
-        if (primary != null && primaryCap > 0) WriteUtf8(s_leashPrimaryGroup, primary, primaryCap);
-        if (handler != null && handlerCap > 0) WriteUtf8(s_leashHandlerGroup, handler, handlerCap);
-        if (pivot != null && pivotCap > 0) WriteUtf8(s_leashPivotGroup, pivot, pivotCap);
+        if (primary != null && primaryCap > 0) WriteUtf8(s_tetherPrimaryGroup, primary, primaryCap);
+        if (handler != null && handlerCap > 0) WriteUtf8(s_tetherHandlerGroup, handler, handlerCap);
+        if (pivot != null && pivotCap > 0) WriteUtf8(s_tetherPivotGroup, pivot, pivotCap);
         if (anchor != null && anchorCap > 0) anchor[0] = 0;
         return Native.Ok;
     }
@@ -4219,7 +4219,7 @@ static unsafe class Program
         local.object_get_vec3_property = &TestGetVec3Scale;
         local.object_set_vec3_property = &TestSetVec3Scale;
         local.object_is_valid = &TestIsValidId;
-        local.leash_get_config = &TestGetTetherConfig;
+        local.tether_get_config = &TestGetTetherConfig;
         local.character_controller_move_displacement = &TestMoveDisplacement;
         local.line3d_set = &TestLine3DSet;
         local.camera_get_view = &TestCameraGetView;

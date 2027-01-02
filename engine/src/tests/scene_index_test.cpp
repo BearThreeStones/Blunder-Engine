@@ -329,22 +329,22 @@ void deleteAndCreateDoesNotReuseOldSpans() {
   }
 }
 
-/// Legacy "leash" spans stay byte-identical when unmodified, and patch
-/// in-place without appending a duplicate "tether" key when edited.
-void legacyLeashSpanPatchingPreservesKeyAndUnmodifiedBytes() {
+/// Canonical "tether" spans stay byte-identical when unmodified, and patch
+/// in-place without inserting a duplicate "tether" key when edited.
+void tetherSpanPatchingPreservesUnmodifiedBytes() {
   using namespace Blunder;
   ensureLogger();
   const char* original =
       "{\n"
       "  \"type\": \"Scene\",\n"
-      "  \"note\": \"KEEP_LEGACY_HEADER\",\n"
+      "  \"note\": \"KEEP_TETHER_HEADER\",\n"
       "  \"entities\": [\n"
       "    {\n"
-      "      \"name\": \"LegacyTether\",\n"
+      "      \"name\": \"TetherHost\",\n"
       "      \"position\": [0, 0, 0],\n"
       "      \"rotation\": [0, 0, 0],\n"
       "      \"rotationMode\": \"euler_degrees\",\n"
-      "      \"leash\": {\n"
+      "      \"tether\": {\n"
       "        \"enabled\": true,\n"
       "        \"primaryGroup\": \"Hero\",\n"
       "        \"maxLength\": 6\n"
@@ -359,32 +359,32 @@ void legacyLeashSpanPatchingPreservesKeyAndUnmodifiedBytes() {
       "}\n";
 
   auto document = eastl::make_shared<SceneDocument>();
-  expect_true("legacy tether fixture indexes",
+  expect_true("tether fixture indexes",
               document->open(eastl::string(original)));
 
   Scene scene;
-  expect_true("legacy tether fixture parses",
+  expect_true("tether fixture parses",
               SceneSerializer::deserialize(document->text(), scene));
-  expect_true("legacy tether loaded",
+  expect_true("tether loaded",
               scene.getEntities().size() == 2 &&
                   scene.getEntities()[0].has_tether &&
                   float_near(scene.getEntities()[0].tether.max_length, 6.0f));
 
   SceneInstance world;
-  expect_true("legacy tether instantiates", world.instantiate(scene));
+  expect_true("tether instantiates", world.instantiate(scene));
   world.setSceneDocument(document);
 
-  // Unmodified save keeps exact original bytes including legacy "leash".
+  // Unmodified save keeps exact original bytes.
   eastl::string unchanged;
-  expect_true("unmodified legacy write succeeds",
+  expect_true("unmodified tether write succeeds",
               SceneSerializer::writeInstance(world, eastl::string(), unchanged));
-  expect_text("unmodified legacy save is byte-identical",
+  expect_text("unmodified tether save is byte-identical",
               std::string(unchanged.c_str(), unchanged.size()),
               std::string(original));
 
-  // Editing tether patches the legacy "leash" value span in-place.
-  const EntityId id = world.findEntityByName("LegacyTether");
-  expect_true("legacy tether entity found", isValid(id));
+  // Editing tether patches the canonical "tether" value span in-place.
+  const EntityId id = world.findEntityByName("TetherHost");
+  expect_true("tether entity found", isValid(id));
   TetherComponent* tether = world.getTether(id);
   expect_true("live tether component present", tether != nullptr);
   if (tether != nullptr) {
@@ -393,20 +393,21 @@ void legacyLeashSpanPatchingPreservesKeyAndUnmodifiedBytes() {
   }
 
   eastl::string patched;
-  expect_true("edited legacy write succeeds",
+  expect_true("edited tether write succeeds",
               SceneSerializer::writeInstance(world, eastl::string(), patched));
   const std::string patched_str(patched.c_str(), patched.size());
   expect_true("header span untouched",
-              patched_str.find("KEEP_LEGACY_HEADER") != std::string::npos);
+              patched_str.find("KEEP_TETHER_HEADER") != std::string::npos);
   expect_true("sibling span untouched",
               patched_str.find("KEEP_SIBLING_SPAN") != std::string::npos);
-  expect_true("no duplicate tether key inserted",
-              patched_str.find("\"tether\"") == std::string::npos);
-  expect_true("legacy leash key patched in-place",
-              patched_str.find("\"leash\"") != std::string::npos);
+  const size_t first_tether = patched_str.find("\"tether\"");
+  expect_true("tether key patched in-place without duplicate",
+              first_tether != std::string::npos &&
+                  patched_str.find("\"tether\"", first_tether + 8) ==
+                      std::string::npos);
 
   Scene reloaded;
-  expect_true("patched legacy scene deserializes",
+  expect_true("patched tether scene deserializes",
               SceneSerializer::deserialize(patched, reloaded));
   expect_true("patched tether values restored",
               reloaded.getEntities().size() == 2 &&
@@ -430,9 +431,9 @@ int main() {
   std::fprintf(stderr, "scene_index_test: structural\n");
   std::fflush(stderr);
   deleteAndCreateDoesNotReuseOldSpans();
-  std::fprintf(stderr, "scene_index_test: legacy-tether\n");
+  std::fprintf(stderr, "scene_index_test: tether\n");
   std::fflush(stderr);
-  legacyLeashSpanPatchingPreservesKeyAndUnmodifiedBytes();
+  tetherSpanPatchingPreservesUnmodifiedBytes();
   if (g_failures != 0) {
     std::fprintf(stderr, "scene_index_test: %d failure(s)\n", g_failures);
     std::fflush(stderr);

@@ -338,10 +338,12 @@ void expect_all_api_entries_non_null(const char* label, const BlunderNativeAbi& 
               abi.audio_set_bus_volumes != nullptr);
   expect_true((std::string(label) + ": audio_get_bus_volumes").c_str(),
               abi.audio_get_bus_volumes != nullptr);
-  expect_true((std::string(label) + ": audio_get_dogwalk_stats").c_str(),
-              abi.audio_get_dogwalk_stats != nullptr);
+  expect_true((std::string(label) + ": audio_get_stats").c_str(),
+              abi.audio_get_stats != nullptr);
   expect_true((std::string(label) + ": particles_get_stats").c_str(),
               abi.particles_get_stats != nullptr);
+  expect_true((std::string(label) + ": tether_get_config").c_str(),
+              abi.tether_get_config != nullptr);
   expect_true((std::string(label) + ": world_content_get_item_state").c_str(),
               abi.world_content_get_item_state != nullptr);
   expect_true((std::string(label) + ": world_content_set_item_state").c_str(),
@@ -431,7 +433,7 @@ int main() {
   expect_true("process abi version callable",
               process_abi.engine_abi_version != nullptr &&
                   process_abi.engine_abi_version() == BLUNDER_ENGINE_C_ABI_VERSION);
-  expect_true("abi version >= 24", BLUNDER_ENGINE_C_ABI_VERSION >= 24);
+  expect_true("abi version >= 25", BLUNDER_ENGINE_C_ABI_VERSION >= 25);
 
   Blunder::gameplayInputState().reset();
   float mx = 1.f;
@@ -460,8 +462,8 @@ int main() {
   auto query_audio_stats = [&]() {
     int rc = BLUNDER_ENGINE_ERROR;
     rc =
-        blunder_audio_get_dogwalk_stats(&placed, &layers, &zones,
-                                        &active_zone, &playing);
+        blunder_audio_get_stats(&placed, &layers, &zones,
+                                &active_zone, &playing);
     return rc;
   };
   Blunder::clearSceneAudioPreset();
@@ -485,12 +487,12 @@ int main() {
               layers == 2 && zones == 1);
   Blunder::clearSceneAudioPreset();
   Blunder::resetSceneAudioAmbience();
-  int snow_alive = -1, feet_active = -1, boxes = -1;
+  int particles_alive = -1, multimesh_active = -1, boxes = -1;
   expect_true("cabi particle stats ok",
-              blunder_particles_get_stats(&snow_alive, &feet_active, &boxes) ==
-                  BLUNDER_ENGINE_OK);
+              blunder_particles_get_stats(&particles_alive, &multimesh_active,
+                                          &boxes) == BLUNDER_ENGINE_OK);
   expect_true("cabi particle stats non-negative",
-              snow_alive >= 0 && feet_active >= 0 && boxes >= 0);
+              particles_alive >= 0 && multimesh_active >= 0 && boxes >= 0);
   char loc_buf[128]{};
   expect_true("cabi localization_tr ok",
               blunder_localization_tr("ui.new_game", loc_buf, sizeof(loc_buf)) ==

@@ -438,9 +438,8 @@ int main() {
                 parseInspectorUniqueKind("Tether", parsed_kind) &&
                     parsed_kind == InspectorUniqueKind::Tether);
     parsed_kind = InspectorUniqueKind::Camera;
-    expect_true("parse legacy Leash kind alias",
-                parseInspectorUniqueKind("Leash", parsed_kind) &&
-                    parsed_kind == InspectorUniqueKind::Tether);
+    expect_true("reject removed Leash kind alias",
+                !parseInspectorUniqueKind("Leash", parsed_kind));
 
     SceneInstance scene;
     const EntityId id = scene.createEntity(
