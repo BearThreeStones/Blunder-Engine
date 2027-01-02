@@ -764,7 +764,7 @@ void OutlineOverlay::drawPrepass(VkCommandBuffer cmd, const OverlayState& state)
   begin.clearValueCount = 2;
   begin.pClearValues = clears;
   // Inline (not secondary): matches PickOverlay. Per-draw model matrices go
-  // through push constants so multi-mesh selections (SE-world) cannot share a
+  // through push constants so multi-mesh selections (large test scenes) cannot share a
   // single last-wins UBO upload recorded into a secondary command buffer.
   vkCmdBeginRenderPass(cmd, &begin, VK_SUBPASS_CONTENTS_INLINE);
 

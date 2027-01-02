@@ -619,7 +619,7 @@ static unsafe class Program
             "WorldContent.SetNativeGateOpened callable");
 
         // BlunderWalkDrive layout + GameplayHost.SubmitWalkDrive
-        BlunderWalkDrive drive = new() { dog_cap = 5.5f, tether_max = 6.0f, camera_tether_max = 6.0f };
+        BlunderWalkDrive drive = new() { follower_cap = 5.5f, tether_max = 6.0f, camera_tether_max = 6.0f };
         Expect(GameplayHost.SubmitWalkDrive(in drive),
             "GameplayHost.SubmitWalkDrive succeeds via C-ABI v25 walk_submit");
 

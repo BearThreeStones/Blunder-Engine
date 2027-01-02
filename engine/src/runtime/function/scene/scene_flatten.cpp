@@ -886,7 +886,7 @@ struct FlattenBaker {
       return;
     }
     // COL-* or collision_info extras → Collider Unique (no MeshRenderer).
-    // Detection Areas skip (handled separately as TerrainIce/TerrainSnow).
+    // Detection Areas skip (handled separately as terrain detection volumes).
     if (gltfNodeNameStartsWith(node, "COL-") || gltfNodeHasCollisionExtras(node)) {
       bakeColNode(node, parent_name, gltf_absolute);
       return;

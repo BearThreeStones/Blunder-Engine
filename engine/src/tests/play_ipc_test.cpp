@@ -88,13 +88,13 @@ int main() {
                 parsePlayIpcCommandLine("reload-scripts") ==
                     PlayIpcCommand::Unknown);
     const PlayIpcHostCommand rs = parsePlayIpcHostCommandLine(
-        "reload-scripts E:/Games/Demo/.blunder/scripts_bin/DemoScripts.dll");
+        "reload-scripts /virtual/games/demo/.blunder/scripts_bin/DemoScripts.dll");
     expect_true("cmd reload-scripts",
                 rs.command == PlayIpcCommand::ReloadScripts);
     expect_true(
         "cmd reload-scripts path",
         rs.scripts_dll_path ==
-            "E:/Games/Demo/.blunder/scripts_bin/DemoScripts.dll");
+            "/virtual/games/demo/.blunder/scripts_bin/DemoScripts.dll");
   }
   {
     PlayIpcScriptsReloadRecord sent;
@@ -407,7 +407,7 @@ int main() {
     log_agent.setCommandHandler(
         [&](PlayIpcHostCommand cmd) { sr_received.push_back(std::move(cmd)); });
     const std::string sr_path =
-        "E:/Games/Demo/.blunder/scripts_bin/DemoScripts.dll";
+        "/virtual/games/demo/.blunder/scripts_bin/DemoScripts.dll";
     expect_true("send reload-scripts command",
                 log_host.sendReloadScripts(sr_path));
     const auto sr_cmd_deadline =

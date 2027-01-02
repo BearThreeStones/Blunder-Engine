@@ -152,13 +152,13 @@ int main() {
   expect_true("travel Interact B", tree->travel("Interact B"));
 
   AnimationTree* partner = object->ensureAnimationTree();
-  bind_clip(*player, "LOOP-partner-stuck_snow",
+  bind_clip(*player, "LOOP-partner-stuck_terrain",
             "10101010-1010-1010-1010-101010101010");
   bind_clip(*player, "LOOP-partner-fallen",
             "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
   bind_clip(*player, "LOOP-partner-fallen_dragged",
             "ffffffff-ffff-ffff-ffff-ffffffffffff");
-  bind_clip(*player, "LOOP-partner-snow_dragged",
+  bind_clip(*player, "LOOP-partner-terrain_dragged",
             "12121212-1212-1212-1212-121212121212");
   bind_clip(*player, "LOOP-partner-idle_ice",
             "13131313-1313-1313-1313-131313131313");
@@ -170,8 +170,8 @@ int main() {
             "16161616-1616-1616-1616-161616161616");
   bind_clip(*player, "CINE-partner-attach_branch",
             "17171717-1717-1717-1717-171717171717");
-  expect_true("stuck snow",
-              partner->addBlendSpace2DPoint("Stuck", "LOOP-partner-stuck_snow", 0.0f,
+  expect_true("stuck terrain",
+              partner->addBlendSpace2DPoint("Stuck", "LOOP-partner-stuck_terrain", 0.0f,
                                             0.0f));
   expect_true("stuck fallen",
               partner->addBlendSpace2DPoint("Stuck", "LOOP-partner-fallen", 1.0f,
@@ -179,8 +179,8 @@ int main() {
   expect_true("stuck fallen dragged",
               partner->addBlendSpace2DPoint("Stuck", "LOOP-partner-fallen_dragged",
                                             1.0f, 1.0f));
-  expect_true("stuck snow dragged",
-              partner->addBlendSpace2DPoint("Stuck", "LOOP-partner-snow_dragged",
+  expect_true("stuck terrain dragged",
+              partner->addBlendSpace2DPoint("Stuck", "LOOP-partner-terrain_dragged",
                                             0.0f, 1.0f));
   expect_true("Stuck state", partner->setStateBlendSpace2D("Stuck", "Stuck"));
   expect_true("catch up",

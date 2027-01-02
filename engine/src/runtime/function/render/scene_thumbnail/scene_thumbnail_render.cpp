@@ -59,7 +59,7 @@ void collectDrawsFromInstance(AssetManager& asset_manager,
     eastl::string path = renderer.mesh->getVirtualPath();
     const Mat4 world = instance.getWorldMatrix(entity_id);
     // Flattened Mesh Assets already carry engine-space geometry. Re-opening
-    // each instance's source glTF (~10k SE-world draws) stalled capture ~107s
+    // each instance's source glTF (~10k instances scene draws) stalled capture ~107s
     // and still hit ForwardRenderPath::k_max_opaque_draws=256.
     if (path.empty() || meshAssetPathAlreadyFinal(path)) {
       MeshPreviewSubmeshDraw draw{};

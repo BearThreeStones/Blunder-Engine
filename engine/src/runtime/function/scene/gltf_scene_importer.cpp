@@ -1237,7 +1237,7 @@ void GltfSceneImporter::attachEntityMeshes(AssetManager* asset_manager,
 
     // Flattened Scene Assets stamp a Mesh Asset GUID on each instance entity.
     // Re-importing the source glTF graph under every copy walks/ticks the
-    // whole document ~N times (SE-world: ~10k) and never leaves AppInit.
+    // whole document ~N times (large test scene: ~10k) and never leaves AppInit.
     // Meshes whose descriptor explicitly sets `import.expandHierarchy: true`
     // expand the full multi-mesh glTF hierarchy under the entity instead.
     if (!meshDescriptorRequestsExpand(mesh_ref) &&

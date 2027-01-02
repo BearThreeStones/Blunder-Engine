@@ -334,7 +334,7 @@ void SceneSystem::setActiveInstance(SceneInstance* instance) {
   if (m_active_instance != instance) {
     // First activate is null → scene. Unique-mesh Jobs were submitted during
     // loadScene at the current generation; bumping it here discarded every
-    // SE-world GUID before GpuMesh upload (QC: 0 uploaded, grid-only Viewport).
+    // large-scene GUIDs before GpuMesh upload (QC: 0 uploaded, grid-only Viewport).
     const bool leaving_scene = m_active_instance != nullptr;
     if (leaving_scene) {
       if (g_runtime_global_context.m_render_system) {

@@ -444,7 +444,7 @@ eastl::shared_ptr<MaterialAsset> AssetManager::loadGltfMaterial(
         const eastl::string texture_virtual_path = buildResourceVirtualPath(
             m_file_system->getResourcesRoot(), absolute, image->uri);
         // Stub only: TextureLoader decodes/uploads off the attach path.
-        // loadTexture2D here sync-decoded every PBR map (~48s on SE-world).
+        // loadTexture2D here sync-decoded every PBR map (~48s on a large test scene).
         return bindTexture2D(texture_virtual_path);
       };
 

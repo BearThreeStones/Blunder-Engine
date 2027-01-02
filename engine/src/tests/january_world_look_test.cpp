@@ -332,7 +332,7 @@ void expect_original_screens() {
   GameShell::setSaveDirectoryOverride(tmp.string().c_str());
   {
     std::ofstream save(GameShell::savePath().c_str(), std::ios::binary);
-    save << "Lap dog=0,0,0\n";
+    save << "Actor pos=0,0,0\n";
   }
   GameShell::instance().reset();
   g_runtime_global_context.setSkipGameShell(true);
@@ -1287,13 +1287,13 @@ spots:
     const EntityId emitter_id = scene.createEntity(
         "GenericEmitter", Vec3(1.0f, 2.0f, 1.0f), glm::identity<Quat>(),
         Vec3(1.0f));
-    GpuParticleComponent snow{};
-    snow.amount = 20;
-    snow.lifetime = 0.5f;
-    snow.emitting = true;
-    snow.amount_ratio = 0.8f;
-    ensureGpuParticleCapacity(snow);
-    scene.setGpuParticle(emitter_id, eastl::move(snow));
+    GpuParticleComponent emitter{};
+    emitter.amount = 20;
+    emitter.lifetime = 0.5f;
+    emitter.emitting = true;
+    emitter.amount_ratio = 0.8f;
+    ensureGpuParticleCapacity(emitter);
+    scene.setGpuParticle(emitter_id, eastl::move(emitter));
 
     const EntityId box_id = scene.createEntity(
         "GroundBox", Vec3(0.0f, 0.0f, 0.0f), glm::identity<Quat>(), Vec3(1.0f));
@@ -1302,25 +1302,26 @@ spots:
     box.offset = Vec3(0.0f, 0.0f, -0.9f);
     scene.setGpuParticleCollisionBox(box_id, box);
 
-    const EntityId feet_id = scene.createEntity(
-        "Footprints", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
-    MultiMeshComponent feet{};
-    feet.capacity = 32;
-    feet.life_duration = 12.0f;
-    feet.y_offset = 0.05f;
-    stampMultiMesh(feet, Vec3(1.0f, 2.0f, 0.0f), 0.35f);
-    scene.setMultiMesh(feet_id, eastl::move(feet));
+    const EntityId decal_id = scene.createEntity(
+        "DecalStamps", Vec3(0.0f), glm::identity<Quat>(), Vec3(1.0f));
+    MultiMeshComponent decals{};
+    decals.capacity = 32;
+    decals.life_duration = 12.0f;
+    decals.y_offset = 0.05f;
+    stampMultiMesh(decals, Vec3(1.0f, 2.0f, 0.0f), 0.35f);
+    scene.setMultiMesh(decal_id, eastl::move(decals));
 
     tickSceneEnvironmentAndParticles(scene, 0.05f, false);
     expect_true("authored environment stays intact without preset marker",
                 !isValid(scene.findEntityByName("WorldLookPreset")));
-    int snow_alive = 0;
-    int feet_active = 0;
+    int particles_alive = 0;
+    int decals_active = 0;
     int collision_boxes = 0;
-    querySceneParticleStats(scene, snow_alive, feet_active, collision_boxes);
+    querySceneParticleStats(scene, particles_alive, decals_active,
+                            collision_boxes);
     expect_true("generic scene particles emitted without preset marker",
-                snow_alive > 0);
-    expect_true("generic scene multimesh active", feet_active == 1);
+                particles_alive > 0);
+    expect_true("generic scene multimesh active", decals_active == 1);
     expect_true("generic scene collision box counted", collision_boxes == 1);
     resetSceneEnvironmentAndParticles();
   }

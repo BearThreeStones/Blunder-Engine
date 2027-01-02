@@ -492,7 +492,7 @@ void roundTripCookedMeshMaterialSidecar() {
   in.alpha_mode = 1;
   in.double_sided = true;
   in.camera_fade = true;
-  in.base_color_texture = "resources/se-world/assets/lib/textures/pine.png";
+  in.base_color_texture = "resources/test-scene/assets/lib/textures/pine.png";
   const eastl::string yaml = AssetYaml::serializeMeshCookedMaterialSidecar(in);
   expect_true("sidecar yaml has type",
               yaml.find("CookedMeshMaterial") != eastl::string::npos);

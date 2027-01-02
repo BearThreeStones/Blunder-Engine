@@ -1135,7 +1135,7 @@ void test_play_pose_overlay_incremental_patch() {
   expect_true("overlay: rig_prop initially sagged", initial_prop_pos.z < -0.02f);
 
   PlaySessionRequest req;
-  req.project_root = "E:/fake";
+  req.project_root = "/virtual/fake";
   req.scene = "scene.scene.asset";
   req.headless = true;
   expect_true("overlay: play starts", ctrl.play(req));

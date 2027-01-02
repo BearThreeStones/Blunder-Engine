@@ -680,7 +680,7 @@ BLUNDER_CORE_API SdfgiLightInjectInputs buildSdfgiLightInjectInputs(
     bool environment_enabled, const glm::vec3* fallback_sun_dir = nullptr,
     const glm::vec3* fallback_sun_color = nullptr);
 
-/// Path/name heuristic using existing engine conventions (se-world foliage
+/// Path/name heuristic using existing engine conventions (large-scene foliage
 /// libraries, bushes, shrubs, grass, leaves).
 BLUNDER_CORE_API bool pathLooksLikeSdfgiVegetation(const char* path_or_name);
 

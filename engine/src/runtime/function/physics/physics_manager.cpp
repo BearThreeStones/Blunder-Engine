@@ -397,7 +397,7 @@ void PhysicsManager::tick(float dt, bool play_host, bool paused) {
                                  const ColliderComponent& collider) {
         // Static and Area poses are written at rebuild and when world matrices
         // change (setTransform / parent moves). Re-uploading thousands of
-        // unchanged se-world colliders each Player tick is hundreds of ms in Debug.
+        // unchanged large-scene colliders each Player tick is hundreds of ms in Debug.
         if (collider.body_kind == ColliderBodyKind::Static ||
             collider.body_kind == ColliderBodyKind::Area) {
           return;
